@@ -55,4 +55,5 @@ go run ./cmd/flowcheck report -dir <dir>          # score saved forecasts agains
 go run ./cmd/normalcheck coverage -sites cmd/normalcheck/sites.txt  # percentile record per gauge
 go run ./cmd/normalcheck daymean -sites cmd/normalcheck/sites.txt   # 15-minute readings vs their day's band
 go run ./cmd/normalcheck pairs -pairs cmd/normalcheck/pairs.txt     # upstream vs downstream bands
+go run ./cmd/normalcheck record -sites cmd/normalcheck/sites.txt -dir <dir>  # save live-only NWM data
 ```

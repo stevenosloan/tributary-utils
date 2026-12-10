@@ -97,7 +97,8 @@ Details: [docs/modelflow.md](docs/modelflow.md), [docs/flowcheck.md](docs/flowch
 `cmd/normalcheck` measures how well day-of-year discharge percentiles tell
 whether a gauge's flow is high or low for the date: how much data gauges have,
 how far 15-minute readings stray from their day's band, and how closely a
-downstream gauge's band follows an upstream one's.
+downstream gauge's band follows an upstream one's. Its `record` subcommand
+saves the National Water Model data that is only available live.
 Details: [docs/normalcheck.md](docs/normalcheck.md).
 
 ## cache

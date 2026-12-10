@@ -5,12 +5,14 @@
 //	coverage  how much percentile data each gauge has
 //	daymean   how far 15-minute readings stray from their day's mean band
 //	pairs     how closely a downstream gauge's band follows an upstream one's
+//	record    saves the National Water Model data that is only available live
 //
 // Usage:
 //
 //	go run ./cmd/normalcheck coverage -sites cmd/normalcheck/sites.txt
 //	go run ./cmd/normalcheck daymean -sites cmd/normalcheck/sites.txt
 //	go run ./cmd/normalcheck pairs -pairs cmd/normalcheck/pairs.txt -json
+//	go run ./cmd/normalcheck record -sites cmd/normalcheck/sites.txt -dir data
 package main
 
 import (
@@ -36,6 +38,7 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "usage: normalcheck coverage -sites FILE [flags]")
 	fmt.Fprintln(w, "       normalcheck daymean -sites FILE [-days 90] [flags]")
 	fmt.Fprintln(w, "       normalcheck pairs -pairs FILE [-years 5] [flags]")
+	fmt.Fprintln(w, "       normalcheck record -sites FILE -dir DIR [-timeout 10m] [flags]")
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
@@ -50,6 +53,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runDaymean(args[1:], stdout, stderr)
 	case "pairs":
 		return runPairs(args[1:], stdout, stderr)
+	case "record":
+		return runRecord(args[1:], stdout, stderr)
 	case "-h", "-help", "--help", "help":
 		usage(stdout)
 		return 0
@@ -202,4 +207,35 @@ func runPairs(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	return finish(stdout, stderr, *f.json, rep, err, func() { printPairs(stdout, rep) })
+}
+
+func runRecord(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("record", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	sites := fs.String("sites", "", "sites file: one `<siteNo> [label]` per line (required)")
+	dir := fs.String("dir", "", "data directory, created as needed (required)")
+	timeout := fs.Duration("timeout", 10*time.Minute, "overall timeout")
+	nldi := fs.String("nldi-url", "", "override NLDI base URL")
+	nwps := fs.String("nwps-url", "", "override NWPS base URL")
+	anomaly := fs.String("anomaly-url", "", "override NOAA anomaly MapServer base URL")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if *sites == "" || *dir == "" || fs.NArg() != 0 {
+		fmt.Fprintln(stderr, "error: record needs -sites and -dir")
+		return 2
+	}
+	ss, err := loadSites(*sites)
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 2
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
+	defer cancel()
+	err = record(ctx, recordConfig{Sites: ss, Dir: *dir, NLDIURL: *nldi, NWPSURL: *nwps, AnomalyURL: *anomaly}, stdout)
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+	return 0
 }

@@ -12,6 +12,7 @@ the packages depends on it.
 | `coverage` | Which gauges have percentiles, and how good are they? |
 | `daymean` | How far do instantaneous readings stray from the band of their day's mean? |
 | `pairs` | Does a downstream gauge's band follow an upstream gauge's? |
+| `record` | (saves data) Keeps the National Water Model data that can't be fetched later. |
 
 ## Where the data comes from
 
@@ -214,6 +215,128 @@ still run. Gauges with no percentiles are listed as such, with no numbers.
 - The Statistics API is in beta; its response may change.
 - Daily values are by the site's local day. Percentile days are the calendar
   day of that local date.
+
+## `normalcheck record`
+
+```
+normalcheck record -sites FILE -dir DIR [-timeout 10m] [-nldi-url URL] [-nwps-url URL] [-anomaly-url URL]
+```
+
+Checking how well the National Water Model (NWM) says whether flow is high or
+low for the date needs its answers from the past, and two sources only serve
+the present. `record` saves both, so a later comparison against gauges has
+something to compare. Gauge data isn't saved: USGS keeps its history.
+
+1. **NOAA's NWM streamflow anomaly layers** (7-day and 14-day average flow, and
+   which percentile band it falls in). The service has the current day only.
+2. **The NWM analysis series** of each gauge's reach, through `modelflow`. NWPS
+   serves only the last 48 hours, hourly.
+
+It needs no USGS key and makes no USGS calls. For each gauge it finds the reach
+COMID through NLDI and keeps it in `DIR/sites.json`, so later runs skip NLDI.
+A gauge NLDI can't find is reported and skipped. It prints one line per gauge
+(`saved`, `already had` or `error`) and one per layer (`saved`, with the number
+of rows and of absent reaches, `updated`, `already had` or `error`). A failure doesn't
+stop the rest; the exit status is non-zero only if every gauge and both layers
+failed, and a partial failure exits 0 so a scheduled run keeps going. Files are
+written to a temporary file and renamed, so a stopped run leaves no half file.
+
+### Files
+
+```
+DIR/sites.json                        COMID, gauge name and reach name per site
+DIR/nwm/<siteNo>/<referenceTime>.json analysis series, e.g. 20261210T0600Z.json
+DIR/anomaly/7day/<date>.json          anomaly layer 0, named by reference date
+DIR/anomaly/14day/<date>.json         anomaly layer 1
+```
+
+An `nwm` file has the site, label, COMID, reach and gauge names, reference
+time, unit and the points (`time`, `flow`). Each run's window overlaps the
+previous ones, so nothing is merged when saving; the windows can be stitched
+into one hourly series later. A file that exists is not written again.
+
+An `anomaly` file has the layer, `reference_time` and `update_time`, when it
+was `fetched_at`, the `requested_comids`, the `rows` (every attribute as the
+service returned it) and the `absent_comids`. If rows in one response carry
+different reference times, the file is named for the newest and a `note` says
+so.
+
+### The anomaly layer
+
+- It is a MapServer, `maps.water.noaa.gov/server/rest/services/nwm/ana_anomaly/MapServer`
+  (the FeatureServer path no longer exists). Layer 0 is the 7-day average,
+  layer 1 the 14-day. One query per layer asks for all the COMIDs, with
+  `feature_id`, a string field, quoted in an `IN` list. It can take about ten
+  seconds, so requests have 60 seconds, and a failed one is tried once more.
+- **The 7-day layer leaves out reaches in the normal band (26th to 75th
+  percentile).** A missing reach there is not an error and not unknown: it
+  most likely means normal. The 14-day layer has every reach, with a
+  `Normal (26th - 75th)` category and its percentiles (seen 2026-12-10: 7 of
+  23 reaches in the 7-day layer, 23 of 23 in the 14-day). `absent_comids`
+  records which requested reaches had no row, per layer and reference date.
+- **Units are mixed.** `latest_flow` is cfs, but `average_flow_*` and
+  `prcntle_*` look like cubic metres per second although the service labels
+  them cfs. Values are saved as returned, not converted.
+- It is updated once a day: `reference_time` is 00:00 UTC and `update_time`
+  about 00:50 UTC. So there is one file per layer per UTC date, and later runs
+  that day report `already had`.
+- ArcGIS can answer an error with HTTP 200 and a JSON `error` body; that is
+  treated as an error, as is a response cut off by the transfer limit.
+- A response with no rows has no reference time. It is saved anyway, named by
+  the UTC date of the fetch, with no `reference_time`, every requested COMID in
+  `absent_comids` and a `note` ("no rows; named by fetch date").
+- **The set of sites can change during a day.** If today's file already lists
+  every COMID being asked for, `record` makes no anomaly request and reports
+  `already had`. If some COMIDs are new, it asks again, adds the new reaches'
+  rows and absent COMIDs to the file (keeping the rows already there), updates
+  `requested_comids` and reports `updated (+N reaches)`.
+
+### Running it every 6 hours
+
+Run it for two to four weeks, every 6 hours. The analysis series covers 48
+hours, so one or even several missed runs still leave no gap in the hourly
+series, and a laptop that sleeps through some runs catches up when it wakes.
+The anomaly layer changes once a day, so most runs report `already had` for it.
+
+```sh
+go build -o normalcheck ./cmd/normalcheck
+./normalcheck record -sites cmd/normalcheck/sites.txt -dir ~/normalcheck-data
+```
+
+On macOS, a launchd agent such as `~/Library/LaunchAgents/normalcheck.record.plist`
+runs it, and runs a missed interval after the machine wakes (cron does not):
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>normalcheck.record</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/path/to/normalcheck</string>
+    <string>record</string>
+    <string>-sites</string><string>/path/to/sites.txt</string>
+    <string>-dir</string><string>/path/to/normalcheck-data</string>
+  </array>
+  <key>StartInterval</key><integer>21600</integer>
+  <key>RunAtLoad</key><true/>
+</dict>
+</plist>
+```
+
+Then `launchctl load ~/Library/LaunchAgents/normalcheck.record.plist`.
+
+| Flag | Meaning |
+|------|---------|
+| `-sites` | sites file (required) |
+| `-dir` | data directory, created as needed (required) |
+| `-timeout` | overall timeout, default 10m |
+| `-nldi-url` | NLDI base URL, default `gauges.DefaultBaseURL` |
+| `-nwps-url` | NWPS base URL, default `modelflow.DefaultBaseURL` |
+| `-anomaly-url` | anomaly MapServer base URL, default as above |
+
+`record` has no `-json`, `-api-key` or USGS flags.
 
 ## Running it
 
