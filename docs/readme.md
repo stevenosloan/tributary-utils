@@ -18,6 +18,7 @@ utils/
 │   ├── gauges/      # CLI: table/JSON output, -svg to draw
 │   ├── modelflow/   # CLI: model flow for a COMID or a point
 │   ├── flowcheck/   # CLI: record NWM forecasts, score them against gauges
+│   ├── normalcheck/ # CLI: check day-of-year percentile bands against gauges
 │   └── weather/     # CLI: stations table, -at, -forecast, -json
 └── docs/            # you are here
 ```
@@ -31,6 +32,7 @@ thin wrapper over its package.
 | [readings.md](readings.md) | Latest and past gauge readings: source, what comes back, API key |
 | [modelflow.md](modelflow.md) | National Water Model flow per reach: source, series, errors, caching, accuracy |
 | [flowcheck.md](flowcheck.md) | Measuring how accurate NWM short-range forecasts are against gauges: what it shows, how to run it |
+| [normalcheck.md](normalcheck.md) | Measuring how well day-of-year discharge percentiles tell high from low flow: what each check shows, how to run it |
 | [weather.md](weather.md) | NWS observations and forecast: User-Agent, nearby stations, precipitation totals, caching |
 | [cache.md](cache.md) | The `Store` interface, the in-memory store, writing your own |
 
@@ -50,4 +52,7 @@ go run ./cmd/modelflow -at <lat> <lon>            # snap a point, then model flo
 go run ./cmd/weather -forecast -ua '(app, contact)' <lat> <lon>  # conditions and forecast
 go run ./cmd/flowcheck record -sites cmd/flowcheck/sites.txt -dir <dir>  # save current forecasts
 go run ./cmd/flowcheck report -dir <dir>          # score saved forecasts against gauges
+go run ./cmd/normalcheck coverage -sites cmd/normalcheck/sites.txt  # percentile record per gauge
+go run ./cmd/normalcheck daymean -sites cmd/normalcheck/sites.txt   # 15-minute readings vs their day's band
+go run ./cmd/normalcheck pairs -pairs cmd/normalcheck/pairs.txt     # upstream vs downstream bands
 ```

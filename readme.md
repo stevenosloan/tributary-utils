@@ -94,6 +94,12 @@ if run := res.Run(modelflow.ShortRange); run != nil { // nil if that series fail
 `cmd/flowcheck` measures how accurate the forecasts are against gauges.
 Details: [docs/modelflow.md](docs/modelflow.md), [docs/flowcheck.md](docs/flowcheck.md).
 
+`cmd/normalcheck` measures how well day-of-year discharge percentiles tell
+whether a gauge's flow is high or low for the date: how much data gauges have,
+how far 15-minute readings stray from their day's band, and how closely a
+downstream gauge's band follows an upstream one's.
+Details: [docs/normalcheck.md](docs/normalcheck.md).
+
 ## cache
 
 A small `Store` interface (bytes with a TTL) that `weather` and `modelflow`

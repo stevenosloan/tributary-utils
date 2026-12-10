@@ -1,0 +1,27 @@
+# Gauges for checking day-of-year percentile bands. Labels group the report:
+# headwaters react to rain and clear it fast; mid-size and large rivers change
+# slowly; tailwaters (below a dam) follow releases, so their flow swings within
+# the day.
+02390000 headwater   # Amicalola Creek near Dawsonville, GA
+03460000 headwater   # Cataloochee Creek near Cataloochee, NC
+02138500 headwater   # Linville River near Nebo, NC
+02330450 headwater   # Chattahoochee River at Helen, GA
+02331000 headwater   # Chattahoochee River near Leaf, GA
+01420500 mid         # Beaver Kill at Cooks Falls, NY
+03528000 mid         # Clinch River above Tazewell, TN
+07056000 mid         # Buffalo River near St. Joe, AR
+12134500 mid         # Skykomish River near Gold Bar, WA
+07057500 mid         # North Fork River near Tecumseh, MO
+01013500 mid         # Fish River near Fort Kent, ME
+02331600 mid         # Chattahoochee River near Cornelia, GA (above Lake Lanier)
+01646500 large       # Potomac River near Washington, DC (Little Falls)
+01434000 large       # Delaware River at Port Jervis, NY
+06191500 large       # Yellowstone River at Corwin Springs, MT
+06041000 tailwater   # Madison River below Ennis Lake near McAllister, MT
+11370500 tailwater   # Sacramento River at Keswick, CA
+02334430 tailwater   # Chattahoochee River at Buford Dam near Buford, GA (hydropower releases)
+02334653 tailwater   # Chattahoochee River above McGinnis Ferry near Suwanee, GA
+02335000 tailwater   # Chattahoochee River near Norcross, GA
+02335450 tailwater   # Chattahoochee River above Roswell, GA
+02335815 tailwater   # Chattahoochee River below Morgan Falls Dam, GA
+02336000 tailwater   # Chattahoochee River at Atlanta, GA

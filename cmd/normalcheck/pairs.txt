@@ -1,0 +1,19 @@
+# Gauge pairs for checking whether a downstream gauge's band (high, normal,
+# low for the date) follows an upstream gauge's: "<upstream> <downstream> [label]".
+# Labels group the report: headwater pairs are on one stream and close together;
+# reservoir and tailwater pairs have dams between or just upstream; large pairs
+# are on big rivers; tributary-joins pairs have a tributary entering between.
+02330450 02331000 headwater      # Helen -> Leaf
+02331000 02331600 headwater      # Leaf -> Cornelia
+02330450 02331600 headwater      # Helen -> Cornelia
+02331600 02334430 reservoir      # Cornelia -> Buford Dam, across Lake Lanier: expected to disagree
+02334430 02334653 tailwater      # Buford Dam -> McGinnis Ferry
+02334430 02335000 tailwater      # Buford Dam -> Norcross
+02335000 02335450 tailwater      # Norcross -> Roswell
+02334430 02336000 tailwater      # Buford Dam -> Atlanta, two dams apart
+02335450 02335815 tailwater      # Roswell -> below Morgan Falls Dam
+06191500 06192500 large          # Yellowstone: Corwin Springs -> Livingston
+01427510 01434000 large          # Delaware: Callicoon -> Port Jervis
+01434000 01438500 large          # Delaware: Port Jervis -> Montague
+01417000 01421000 tributary-joins # East Branch Delaware: Downsville (below a dam) -> Fishs Eddy, Beaver Kill joins between
+01420500 01421000 tributary-joins # Beaver Kill at Cooks Falls -> East Branch at Fishs Eddy, below the confluence
