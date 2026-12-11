@@ -8,6 +8,7 @@
 package modelflow
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -22,8 +23,8 @@ import (
 	"time"
 
 	"github.com/stevenosloan/tributary-utils/cache"
-	"github.com/stevenosloan/tributary-utils/internal/cachex"
 	"github.com/stevenosloan/tributary-utils/internal/httpx"
+	"github.com/stevenosloan/tributary-utils/internal/upstream"
 )
 
 // DefaultBaseURL is the NOAA National Water Prediction Service API.
@@ -62,7 +63,7 @@ func (e *Error) Unwrap() error { return e.Err }
 
 // Timeout reports whether the call timed out, either waiting on the API or
 // with the API answering 504 itself.
-func (e *Error) Timeout() bool { return httpx.Timeout(e.Status, e.Err) }
+func (e *Error) Timeout() bool { return upstream.Timeout(e.Status, e.Err) }
 
 // Series names one of the forecast series NWPS serves.
 type Series string
@@ -117,44 +118,51 @@ type Options struct {
 
 // Client queries NWPS. It is safe for concurrent use.
 type Client struct {
-	base   string
-	hc     *http.Client
+	up     *upstream.Client
 	series []Series
-	cache  cache.Store
 	ttl    time.Duration
-
-	keyPrefix string // start of every cache key, from the base URL
 }
 
 // NewClient returns a Client; a nil opts uses defaults.
 func NewClient(opts *Options) *Client {
-	c := &Client{base: DefaultBaseURL, hc: &http.Client{Timeout: 30 * time.Second},
-		series: DefaultSeries(), cache: cache.NewMemory(), ttl: DefaultCacheTTL}
+	var o Options
 	if opts != nil {
-		if opts.BaseURL != "" {
-			c.base = strings.TrimRight(opts.BaseURL, "/")
-		}
-		if opts.HTTPClient != nil {
-			c.hc = opts.HTTPClient
-		}
-		var ss []Series
-		for _, s := range opts.Series {
-			if s != "" && !slices.Contains(ss, s) {
-				ss = append(ss, s)
-			}
-		}
-		if len(ss) > 0 {
-			c.series = ss
-		}
-		if opts.Cache != nil {
-			c.cache = opts.Cache
-		}
-		if opts.CacheTTL > 0 {
-			c.ttl = opts.CacheTTL
+		o = *opts
+	}
+	store := o.Cache
+	if store == nil {
+		store = cache.NewMemory()
+	}
+	ttl := o.CacheTTL
+	if ttl <= 0 {
+		ttl = DefaultCacheTTL
+	}
+	return &Client{
+		up: upstream.New(upstream.Config{
+			Base:           cmp.Or(o.BaseURL, DefaultBaseURL),
+			HTTP:           o.HTTPClient,
+			Cache:          store,
+			CacheNamespace: "modelflow",
+			CacheVersion:   "v3",
+		}),
+		series: seriesOrDefault(o.Series),
+		ttl:    ttl,
+	}
+}
+
+// seriesOrDefault returns ss without empty or repeated values, or
+// DefaultSeries if none are left.
+func seriesOrDefault(ss []Series) []Series {
+	var out []Series
+	for _, s := range ss {
+		if s != "" && !slices.Contains(out, s) {
+			out = append(out, s)
 		}
 	}
-	c.keyPrefix = cachex.Prefix("modelflow", "v3", c.base)
-	return c
+	if len(out) == 0 {
+		return DefaultSeries()
+	}
+	return out
 }
 
 // Reach identifies a river reach.
@@ -292,14 +300,14 @@ type entry struct {
 // cacheKey includes the base URL's scheme and host, so clients on different
 // endpoints can share a Store.
 func (c *Client) cacheKey(comid int, s Series) string {
-	return c.keyPrefix + strconv.Itoa(comid) + ":" + string(s)
+	return c.up.Key(strconv.Itoa(comid), string(s))
 }
 
 // cached returns the cached entry, or nil on a miss. A store error or an
 // undecodable value is a miss.
 func (c *Client) cached(ctx context.Context, comid int, s Series) *entry {
 	var e entry
-	if !cachex.Get(ctx, c.cache, c.cacheKey(comid, s), &e) {
+	if !c.up.CacheGet(ctx, c.cacheKey(comid, s), &e) {
 		return nil
 	}
 	if e.Runs == nil {
@@ -310,7 +318,7 @@ func (c *Client) cached(ctx context.Context, comid int, s Series) *entry {
 
 // store caches e, ignoring a store error.
 func (c *Client) store(ctx context.Context, comid int, s Series, e *entry) {
-	cachex.Set(ctx, c.cache, c.cacheKey(comid, s), e, c.ttl)
+	c.up.CacheSet(ctx, c.cacheKey(comid, s), e, c.ttl)
 }
 
 // fetch requests one series, retrying once if the failure may be passing.
@@ -340,13 +348,13 @@ func retryable(e *Error) bool {
 
 func (c *Client) fetchOnce(ctx context.Context, comid int, s Series) (*entry, error) {
 	op := string(s)
-	u := c.base + "/reaches/" + strconv.Itoa(comid) + "/streamflow?series=" + url.QueryEscape(op)
-	status, body, err := httpx.Get(ctx, c.hc, u, nil)
+	u := "/reaches/" + strconv.Itoa(comid) + "/streamflow?series=" + url.QueryEscape(op)
+	status, body, err := c.up.Get(ctx, u)
 	if err != nil {
 		return nil, &Error{Op: op, Status: status, Err: err}
 	}
 	if status != http.StatusOK {
-		err := httpx.StatusError(status, body)
+		var err error = &upstream.StatusError{Status: status, Body: body}
 		if unavailable(body) {
 			err = fmt.Errorf("%w: %w", ErrUnavailable, err)
 		}

@@ -13,7 +13,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/stevenosloan/tributary-utils/internal/httpx"
+	"github.com/stevenosloan/tributary-utils/internal/upstream"
 )
 
 // site is one line of a sites file.
@@ -179,13 +179,13 @@ func writeFileAtomic(path string, data []byte) error {
 // nldiLookup asks NLDI for the reach COMID and name of a gauge. base is the
 // NLDI linked-data URL.
 func nldiLookup(ctx context.Context, hc *http.Client, base, siteNo string) (siteInfo, error) {
-	u := strings.TrimRight(base, "/") + "/nwissite/USGS-" + siteNo
-	status, body, err := httpx.Get(ctx, hc, u, nil)
+	up := upstream.New(upstream.Config{Base: base, HTTP: hc})
+	status, body, err := up.Get(ctx, "/nwissite/USGS-"+siteNo)
 	if err != nil {
 		return siteInfo{}, fmt.Errorf("NLDI lookup: %w", err)
 	}
 	if status != http.StatusOK {
-		return siteInfo{}, fmt.Errorf("NLDI lookup: %w", httpx.StatusError(status, body))
+		return siteInfo{}, fmt.Errorf("NLDI lookup: %w", &upstream.StatusError{Status: status, Body: body})
 	}
 	var fc struct {
 		Features []struct {

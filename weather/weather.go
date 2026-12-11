@@ -8,8 +8,8 @@
 package weather
 
 import (
+	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -20,8 +20,8 @@ import (
 	"time"
 
 	"github.com/stevenosloan/tributary-utils/cache"
-	"github.com/stevenosloan/tributary-utils/internal/cachex"
 	"github.com/stevenosloan/tributary-utils/internal/httpx"
+	"github.com/stevenosloan/tributary-utils/internal/upstream"
 )
 
 // DefaultBaseURL is the NWS API.
@@ -110,7 +110,7 @@ func (e *Error) Unwrap() error { return e.Err }
 
 // Timeout reports whether the call timed out, either waiting on the API or
 // with the API answering 504 itself.
-func (e *Error) Timeout() bool { return httpx.Timeout(e.Status, e.Err) }
+func (e *Error) Timeout() bool { return upstream.Timeout(e.Status, e.Err) }
 
 // Observation is the latest report from one weather station. Values the
 // station doesn't report are nil, never 0.
@@ -195,15 +195,11 @@ type Options struct {
 
 // Client queries the NWS API. It is safe for concurrent use.
 type Client struct {
-	base string
-	hc   *http.Client
-	ua   string
+	up *upstream.Client
 
 	now func() time.Time
 
-	cache                     cache.Store
 	pointTTL, obsTTL, fcstTTL time.Duration // <= 0: don't cache that kind
-	keyPrefix                 string        // start of every cache key, from the base URL
 }
 
 // pointInfo is the grid data of a point. It is cached as JSON.
@@ -231,29 +227,24 @@ func NewClient(opts *Options) (*Client, error) {
 	if opts == nil || strings.TrimSpace(opts.UserAgent) == "" {
 		return nil, errors.New("weather: Options.UserAgent is required, in the form \"(app name, contact)\"")
 	}
-	c := &Client{base: DefaultBaseURL, hc: &http.Client{Timeout: 30 * time.Second},
-		ua: strings.TrimSpace(opts.UserAgent), now: time.Now, cache: cache.NewMemory(),
-		pointTTL: DefaultPointTTL, obsTTL: DefaultObservationTTL, fcstTTL: DefaultForecastTTL}
-	if opts.BaseURL != "" {
-		c.base = strings.TrimRight(opts.BaseURL, "/")
+	store := opts.Cache
+	if store == nil {
+		store = cache.NewMemory()
 	}
-	if opts.HTTPClient != nil {
-		c.hc = opts.HTTPClient
-	}
-	if opts.Cache != nil {
-		c.cache = opts.Cache
-	}
-	if opts.PointTTL != 0 {
-		c.pointTTL = opts.PointTTL
-	}
-	if opts.ObservationTTL != 0 {
-		c.obsTTL = opts.ObservationTTL
-	}
-	if opts.ForecastTTL != 0 {
-		c.fcstTTL = opts.ForecastTTL
-	}
-	c.keyPrefix = cachex.Prefix("weather", "v1", c.base)
-	return c, nil
+	return &Client{
+		up: upstream.New(upstream.Config{
+			Base:           cmp.Or(opts.BaseURL, DefaultBaseURL),
+			HTTP:           opts.HTTPClient,
+			Header:         http.Header{"User-Agent": {strings.TrimSpace(opts.UserAgent)}},
+			Cache:          store,
+			CacheNamespace: "weather",
+			CacheVersion:   "v1",
+		}),
+		now:      time.Now,
+		pointTTL: cmp.Or(opts.PointTTL, DefaultPointTTL),
+		obsTTL:   cmp.Or(opts.ObservationTTL, DefaultObservationTTL),
+		fcstTTL:  cmp.Or(opts.ForecastTTL, DefaultForecastTTL),
+	}, nil
 }
 
 // Current returns the latest observation from up to three weather stations
@@ -452,21 +443,19 @@ func (c *Client) forecastDoc(ctx context.Context, op, link string, dst *forecast
 }
 
 // cacheKey is the store key for a kind of data and its id.
-func (c *Client) cacheKey(kind, id string) string { return c.keyPrefix + kind + ":" + id }
+func (c *Client) cacheKey(kind, id string) string { return c.up.Key(kind, id) }
 
 // cacheGet decodes the JSON value under key into dst, reporting whether it
 // did. A store error or an undecodable value is a miss, and so is any lookup
 // when ttl is not positive (caching for that kind is off).
 func (c *Client) cacheGet(ctx context.Context, key string, ttl time.Duration, dst any) bool {
-	return ttl > 0 && cachex.Get(ctx, c.cache, key, dst)
+	return ttl > 0 && c.up.CacheGet(ctx, key, dst)
 }
 
 // cacheSet stores v as JSON, ignoring a store error. It does nothing when ttl
 // is not positive.
 func (c *Client) cacheSet(ctx context.Context, key string, v any, ttl time.Duration) {
-	if ttl > 0 {
-		cachex.Set(ctx, c.cache, key, v, ttl)
-	}
+	c.up.CacheSet(ctx, key, v, ttl)
 }
 
 type forecastDoc struct {
@@ -538,7 +527,7 @@ func (c *Client) point(ctx context.Context, lat, lon float64) (pointInfo, error)
 			TimeZone            string `json:"timeZone"`
 		} `json:"properties"`
 	}
-	if err := c.get(ctx, "points", c.base+"/points/"+pt, &doc); err != nil {
+	if err := c.get(ctx, "points", "/points/"+pt, &doc); err != nil {
 		var ee *Error
 		if errors.As(err, &ee) && ee.Status == http.StatusNotFound {
 			ee.Err = fmt.Errorf("%w: %v", ErrNoCoverage, ee.Err)
@@ -547,8 +536,8 @@ func (c *Client) point(ctx context.Context, lat, lon float64) (pointInfo, error)
 	}
 	p := doc.Properties
 	for _, l := range []struct{ name, u string }{{"forecast", p.Forecast}, {"forecastHourly", p.ForecastHourly}, {"observationStations", p.ObservationStations}} {
-		if l.u == "" || !c.onBase(l.u) {
-			return pointInfo{}, &Error{Op: "points", Err: fmt.Errorf("%s link %q is not on %s", l.name, httpx.Truncate(l.u, 200), c.base)}
+		if l.u == "" || !c.up.OnBase(l.u) {
+			return pointInfo{}, &Error{Op: "points", Err: fmt.Errorf("%s link %q is not on %s", l.name, httpx.Truncate(l.u, 200), c.up.Base())}
 		}
 	}
 	info = pointInfo{Forecast: p.Forecast, Hourly: p.ForecastHourly,
@@ -598,35 +587,20 @@ func (c *Client) stations(ctx context.Context, info pointInfo) ([]station, error
 }
 
 // getFollow fetches a URL taken from an NWS response, refusing one that isn't
-// on the base URL's scheme and host.
+// an absolute URL on the base URL's scheme and host. The check comes before
+// get because get would also accept a relative "/path", which a link from a
+// response shouldn't be.
 func (c *Client) getFollow(ctx context.Context, op, u string, dst any) error {
-	if !c.onBase(u) {
-		return &Error{Op: op, Err: fmt.Errorf("link %q is not on %s", httpx.Truncate(u, 200), c.base)}
+	if !c.up.OnBase(u) {
+		return &Error{Op: op, Err: fmt.Errorf("link %q is not on %s", httpx.Truncate(u, 200), c.up.Base())}
 	}
 	return c.get(ctx, op, u, dst)
 }
 
-// onBase reports whether u has the base URL's scheme and host.
-func (c *Client) onBase(u string) bool {
-	pu, err := url.Parse(u)
-	if err != nil {
-		return false
-	}
-	b, err := url.Parse(c.base)
-	return err == nil && pu.Scheme == b.Scheme && strings.EqualFold(pu.Host, b.Host)
-}
-
 func (c *Client) get(ctx context.Context, op, u string, dst any) error {
-	h := http.Header{"User-Agent": {c.ua}}
-	status, body, err := httpx.Get(ctx, c.hc, u, h)
+	status, err := c.up.GetJSON(ctx, u, dst)
 	if err != nil {
 		return &Error{Op: op, Status: status, Err: err}
-	}
-	if status != http.StatusOK {
-		return &Error{Op: op, Status: status, Err: httpx.StatusError(status, body)}
-	}
-	if err := json.Unmarshal(body, dst); err != nil {
-		return &Error{Op: op, Status: status, Err: fmt.Errorf("decoding response: %w", err)}
 	}
 	return nil
 }
@@ -786,7 +760,7 @@ func (c *Client) observationsIn(ctx context.Context, id string, hour time.Time) 
 // even at a 5-minute cadence (about 312 to 324 reports), so pagination links
 // are ignored.
 func (c *Client) fetchObservations(ctx context.Context, id string, start, end time.Time) ([]report, error) {
-	u := c.base + "/stations/" + url.PathEscape(id) + "/observations?limit=500&start=" +
+	u := "/stations/" + url.PathEscape(id) + "/observations?limit=500&start=" +
 		url.QueryEscape(start.UTC().Format(time.RFC3339))
 	if !end.IsZero() {
 		u += "&end=" + url.QueryEscape(end.UTC().Format(time.RFC3339))
