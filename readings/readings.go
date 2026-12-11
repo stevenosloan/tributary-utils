@@ -8,8 +8,8 @@
 package readings
 
 import (
+	"cmp"
 	"context"
-	"encoding/json"
 	"fmt"
 	"math"
 	"net/http"
@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/stevenosloan/tributary-utils/internal/httpx"
+	"github.com/stevenosloan/tributary-utils/internal/upstream"
 )
 
 // DefaultBaseURL is the USGS Water Data OGC API, which replaces the legacy
@@ -58,7 +59,7 @@ func (e *Error) Unwrap() error { return e.Err }
 
 // Timeout reports whether the call timed out, either waiting on the API or
 // with the API answering 504 itself.
-func (e *Error) Timeout() bool { return httpx.Timeout(e.Status, e.Err) }
+func (e *Error) Timeout() bool { return upstream.Timeout(e.Status, e.Err) }
 
 // Reading is the latest value of one time series at a gauge.
 type Reading struct {
@@ -89,9 +90,7 @@ type Options struct {
 
 // Client queries the Water Data API. It is safe for concurrent use.
 type Client struct {
-	base string
-	hc   *http.Client
-	key  string
+	up *upstream.Client
 
 	now  func() time.Time
 	mu   sync.Mutex
@@ -106,18 +105,19 @@ type siteMeta struct {
 
 // NewClient returns a Client; a nil opts uses defaults.
 func NewClient(opts *Options) *Client {
-	c := &Client{base: DefaultBaseURL, hc: &http.Client{Timeout: 30 * time.Second},
-		now: time.Now, meta: map[string]siteMeta{}}
+	var o Options
 	if opts != nil {
-		if opts.BaseURL != "" {
-			c.base = strings.TrimRight(opts.BaseURL, "/")
-		}
-		if opts.HTTPClient != nil {
-			c.hc = opts.HTTPClient
-		}
-		c.key = opts.APIKey
+		o = *opts
 	}
-	return c
+	var header http.Header
+	if o.APIKey != "" {
+		header = http.Header{"X-Api-Key": {o.APIKey}}
+	}
+	return &Client{
+		up:   upstream.New(upstream.Config{Base: cmp.Or(o.BaseURL, DefaultBaseURL), HTTP: o.HTTPClient, Header: header}),
+		now:  time.Now,
+		meta: map[string]siteMeta{},
+	}
 }
 
 // Latest returns the most recent reading of every continuous time series at
@@ -406,7 +406,7 @@ type page[T any] struct {
 func fetch[T any](ctx context.Context, c *Client, op string, q url.Values, dst *[]T) error {
 	q.Set("f", "json")
 	q.Set("limit", strconv.Itoa(pageLimit))
-	u := c.base + "/collections/" + op + "/items?" + q.Encode()
+	u := c.up.Base() + "/collections/" + op + "/items?" + q.Encode()
 	seen := map[string]bool{}
 	for u != "" && !seen[u] {
 		seen[u] = true
@@ -423,37 +423,19 @@ func fetch[T any](ctx context.Context, c *Client, op string, q url.Values, dst *
 				u = l.Href
 			}
 		}
-		if u != "" && !c.onBase(u) {
-			return &Error{Op: op, Err: fmt.Errorf("next link %q is not on %s", httpx.Truncate(u, 200), c.base)}
+		// Checked here, not left to get: a next link must be absolute, and the
+		// error names it as one.
+		if u != "" && !c.up.OnBase(u) {
+			return &Error{Op: op, Err: fmt.Errorf("next link %q is not on %s", httpx.Truncate(u, 200), c.up.Base())}
 		}
 	}
 	return nil
 }
 
-// onBase reports whether u has the base URL's scheme and host.
-func (c *Client) onBase(u string) bool {
-	pu, err := url.Parse(u)
-	if err != nil {
-		return false
-	}
-	b, err := url.Parse(c.base)
-	return err == nil && pu.Scheme == b.Scheme && strings.EqualFold(pu.Host, b.Host)
-}
-
 func (c *Client) get(ctx context.Context, op, u string, dst any) error {
-	var h http.Header
-	if c.key != "" {
-		h = http.Header{"X-Api-Key": {c.key}}
-	}
-	status, body, err := httpx.Get(ctx, c.hc, u, h)
+	status, err := c.up.GetJSON(ctx, u, dst)
 	if err != nil {
 		return &Error{Op: op, Status: status, Err: err}
-	}
-	if status != http.StatusOK {
-		return &Error{Op: op, Status: status, Err: httpx.StatusError(status, body)}
-	}
-	if err := json.Unmarshal(body, dst); err != nil {
-		return &Error{Op: op, Status: status, Err: fmt.Errorf("decoding response: %w", err)}
 	}
 	return nil
 }

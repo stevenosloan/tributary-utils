@@ -13,7 +13,7 @@ utils/
 ├── modelflow/       # package modelflow: COMID -> National Water Model streamflow
 ├── weather/         # package weather: lat/long -> NWS observations and forecast
 ├── cache/           # package cache: Store interface, in-memory store
-├── internal/        # httpx: HTTP helpers shared by the packages above
+├── internal/        # upstream (request, decode, cache) and httpx (Parallel, Truncate), shared by the packages above
 ├── cmd/
 │   ├── gauges/      # CLI: table/JSON output, -svg to draw
 │   ├── modelflow/   # CLI: model flow for a COMID or a point

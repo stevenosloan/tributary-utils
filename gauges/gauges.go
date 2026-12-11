@@ -8,6 +8,7 @@
 package gauges
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,9 +18,9 @@ import (
 	"net/url"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/stevenosloan/tributary-utils/internal/httpx"
+	"github.com/stevenosloan/tributary-utils/internal/upstream"
 )
 
 // DefaultBaseURL is the NLDI host (moved from labs.waterdata.usgs.gov in 2024).
@@ -45,7 +46,7 @@ func (e *NLDIError) Unwrap() error { return e.Err }
 
 // Timeout reports whether the call timed out, either waiting on NLDI or with
 // NLDI answering 504 itself.
-func (e *NLDIError) Timeout() bool { return httpx.Timeout(e.Status, e.Err) }
+func (e *NLDIError) Timeout() bool { return upstream.Timeout(e.Status, e.Err) }
 
 // Direction is a gauge's position relative to the query point.
 type Direction string
@@ -120,24 +121,20 @@ type Options struct {
 
 // Client queries the NLDI.
 type Client struct {
-	base  string
-	hc    *http.Client
+	up    *upstream.Client
 	tribs bool
 }
 
 // NewClient returns a Client; a nil opts uses defaults.
 func NewClient(opts *Options) *Client {
-	c := &Client{base: DefaultBaseURL, hc: &http.Client{Timeout: 30 * time.Second}}
+	var o Options
 	if opts != nil {
-		if opts.BaseURL != "" {
-			c.base = strings.TrimRight(opts.BaseURL, "/")
-		}
-		if opts.HTTPClient != nil {
-			c.hc = opts.HTTPClient
-		}
-		c.tribs = opts.Tributaries
+		o = *opts
 	}
-	return c
+	return &Client{
+		up:    upstream.New(upstream.Config{Base: cmp.Or(o.BaseURL, DefaultBaseURL), HTTP: o.HTTPClient}),
+		tribs: o.Tributaries,
+	}
 }
 
 // Find returns gauges within distanceKm along the network of the point, tagged
@@ -288,23 +285,18 @@ func (f feature) gauge() Gauge {
 
 // get fetches an NLDI feature collection. op names the call in errors.
 func (c *Client) get(ctx context.Context, op, path string, q url.Values) (*featureCollection, error) {
-	u := c.base + path
+	u := path
 	if len(q) > 0 {
 		u += "?" + q.Encode()
 	}
-	status, body, err := httpx.Get(ctx, c.hc, u, nil)
-	if err != nil {
-		return nil, &NLDIError{Op: op, Status: status, Err: err}
-	}
-	if status == http.StatusNotFound {
+	var fc featureCollection
+	status, err := c.up.GetJSON(ctx, u, &fc)
+	var se *upstream.StatusError
+	if errors.As(err, &se) && se.Status == http.StatusNotFound {
 		return nil, ErrNoCatchment
 	}
-	if status != http.StatusOK {
-		return nil, &NLDIError{Op: op, Status: status, Err: httpx.StatusError(status, body)}
-	}
-	var fc featureCollection
-	if err := json.Unmarshal(body, &fc); err != nil {
-		return nil, &NLDIError{Op: op, Status: status, Err: fmt.Errorf("decoding response: %w", err)}
+	if err != nil {
+		return nil, &NLDIError{Op: op, Status: status, Err: err}
 	}
 	return &fc, nil
 }

@@ -51,6 +51,15 @@ type fake struct {
 // 1-based count of requests for it.
 func newFake(t *testing.T, handler func(w http.ResponseWriter, series string, n int)) *fake {
 	t.Helper()
+	return newFakeReq(t, func(w http.ResponseWriter, _ *http.Request, series string, n int) { handler(w, series, n) })
+}
+
+// hangUntilGone is a handler that holds the request until the client gives up.
+func hangUntilGone(_ http.ResponseWriter, r *http.Request, _ string, _ int) { <-r.Context().Done() }
+
+// newFakeReq is newFake for a handler that needs the request.
+func newFakeReq(t *testing.T, handler func(w http.ResponseWriter, r *http.Request, series string, n int)) *fake {
+	t.Helper()
 	f := &fake{n: map[string]int{}}
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.URL.Path, "/reaches/6495864/streamflow") {
@@ -62,7 +71,7 @@ func newFake(t *testing.T, handler func(w http.ResponseWriter, series string, n 
 		f.n[s]++
 		n := f.n[s]
 		f.mu.Unlock()
-		handler(w, s, n)
+		handler(w, r, s, n)
 	}))
 	t.Cleanup(f.srv.Close)
 	return f
@@ -284,7 +293,7 @@ func TestContextAlreadyDone(t *testing.T) {
 }
 
 func TestContextEndsWhileFetching(t *testing.T) {
-	f := newFake(t, func(w http.ResponseWriter, s string, n int) { time.Sleep(300 * time.Millisecond) })
+	f := newFakeReq(t, hangUntilGone)
 	c, cancel := context.WithTimeout(ctx, 30*time.Millisecond)
 	defer cancel()
 	res, err := client(f, Options{}).Flow(c, 6495864)
@@ -390,7 +399,7 @@ func TestRetryRespectsContext(t *testing.T) {
 }
 
 func TestTimeout(t *testing.T) {
-	f := newFake(t, func(w http.ResponseWriter, s string, n int) { time.Sleep(200 * time.Millisecond) })
+	f := newFakeReq(t, hangUntilGone)
 	c := client(f, Options{Series: []Series{Analysis}, HTTPClient: &http.Client{Timeout: 20 * time.Millisecond}})
 	res, err := c.Flow(ctx, 6495864)
 	err = seriesErr(t, res, err, Analysis)
