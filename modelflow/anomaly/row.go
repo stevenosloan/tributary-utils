@@ -1,21 +1,16 @@
 package anomaly
 
 import (
-	"fmt"
 	"math"
 	"strconv"
 	"strings"
 	"time"
 )
 
-// newRow maps the service's fields for window w onto a Row. A row without a
-// readable feature_id is an error; any other field that is missing, null or
-// unreadable is left zero, and stays in Attributes.
-func newRow(w Window, attrs map[string]any) (Row, error) {
-	id, ok := number(attrs["feature_id"])
-	if !ok || id != math.Trunc(id) || id <= 0 {
-		return Row{}, fmt.Errorf("feature_id %v is not a COMID", attrs["feature_id"])
-	}
+// newRow maps the service's fields for window w onto a Row. A field that is
+// missing, null or unreadable is left zero (COMID included), and stays in
+// Attributes.
+func newRow(w Window, attrs map[string]any) Row {
 	avg, cat := "average_flow_7day", "anom_cat_7day"
 	if w == Window14Day {
 		avg, cat = "average_flow_14day", "anom_cat_14day"
@@ -23,7 +18,7 @@ func newRow(w Window, attrs map[string]any) (Row, error) {
 	flow := func(k string) float64 { v, _ := number(attrs[k]); return v }
 	order, _ := number(attrs["strm_order"])
 	return Row{
-		COMID:         int(id),
+		COMID:         comid(attrs["feature_id"]),
 		Name:          text(attrs["name"]),
 		StreamOrder:   int(order),
 		HUC6:          text(attrs["huc6"]),
@@ -41,7 +36,24 @@ func newRow(w Window, attrs map[string]any) (Row, error) {
 		P90:           flow("prcntle_90"),
 		P95:           flow("prcntle_95"),
 		Attributes:    attrs,
-	}, nil
+	}
+}
+
+// comid reads a feature_id, a string or a number, as a positive whole number;
+// anything else is 0.
+func comid(v any) int {
+	if s, ok := v.(string); ok {
+		n, err := strconv.Atoi(strings.TrimSpace(s))
+		if err != nil || n <= 0 {
+			return 0
+		}
+		return n
+	}
+	f, ok := number(v)
+	if !ok || f != math.Trunc(f) || f <= 0 || f > 1<<53 {
+		return 0
+	}
+	return int(f)
 }
 
 func text(v any) string {

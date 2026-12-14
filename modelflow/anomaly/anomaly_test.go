@@ -364,33 +364,71 @@ func slicesContain(s []int, v int) bool {
 	return false
 }
 
-func TestQueryHTTPErrors(t *testing.T) {
-	status, body := http.StatusInternalServerError, "boom"
-	hits := 0
+func TestQueryNotRetried(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status int
+		body   string
+		want   string
+	}{
+		"400":               {400, "bad", "400"},
+		"404":               {404, "none", "404"},
+		"service error 400": {200, `{"error":{"code":400,"message":"bad query"}}`, "service error 400"},
+		"decode":            {200, "{", "decoding response"},
+		"exceeded":          {200, `{"features":[],"exceededTransferLimit":true}`, "exceededTransferLimit"},
+	} {
+		hits := 0
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			hits++
+			w.WriteHeader(tc.status)
+			fmt.Fprint(w, tc.body)
+		}))
+		c, pauses := client(srv, 0)
+		_, err := c.Query(ctx, Window14Day, []int{1})
+		srv.Close()
+		var ae *Error
+		if !errors.As(err, &ae) || ae.Op != "14day" || !strings.Contains(err.Error(), tc.want) || hits != 1 || len(*pauses) != 0 {
+			t.Errorf("%s: got %v after %d requests, pauses %v", name, err, hits, *pauses)
+		}
+	}
+}
+
+func TestQueryKeepsRowsWithoutUsableID(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hits++
-		w.WriteHeader(status)
-		fmt.Fprint(w, body)
+		fmt.Fprint(w, `{"features":[
+			{"attributes":{"feature_id":"30","name":"ok"}},
+			{"attributes":{"feature_id":"abc","name":"text","latest_flow":1.5}},
+			{"attributes":{"feature_id":null,"name":"null"}},
+			{"attributes":{"name":"missing"}},
+			{"attributes":{"feature_id":"7.5","name":"fraction"}},
+			{"attributes":{"feature_id":-4,"name":"negative"}},
+			{"attributes":{"feature_id":"20","name":"ok2"}}]}`)
 	}))
 	defer srv.Close()
-	c, pauses := client(srv, 0)
-	var ae *Error
-
-	_, err := c.Query(ctx, Window14Day, []int{1})
-	if !errors.As(err, &ae) || ae.Status != 500 || ae.Op != "14day" || hits != 1 || len(*pauses) != 0 {
-		t.Errorf("500: got %v after %d requests", err, hits)
+	c, _ := client(srv, 0)
+	rows, err := c.Query(ctx, Window7Day, []int{20, 30})
+	if err != nil || len(rows) != 7 {
+		t.Fatalf("got %d rows, %v", len(rows), err)
 	}
-
-	status, body = 200, "{"
-	_, err = c.Query(ctx, Window14Day, []int{1})
-	if !errors.As(err, &ae) || !strings.Contains(err.Error(), "decoding response") {
-		t.Errorf("decode: got %v", err)
+	var ids []int
+	var names []string
+	for _, r := range rows {
+		ids = append(ids, r.COMID)
+		names = append(names, r.Name)
 	}
-
-	status, body = 200, `{"features":[{"attributes":{"feature_id":"abc"}}]}`
-	_, err = c.Query(ctx, Window14Day, []int{1})
-	if !errors.As(err, &ae) || !strings.Contains(err.Error(), "not a COMID") {
-		t.Errorf("bad row: got %v", err)
+	if want := []int{0, 0, 0, 0, 0, 20, 30}; !reflect.DeepEqual(ids, want) {
+		t.Errorf("COMIDs = %v, want %v (unusable first, order kept among them)", ids, want)
+	}
+	if want := []string{"text", "null", "missing", "fraction", "negative", "ok2", "ok"}; !reflect.DeepEqual(names, want) {
+		t.Errorf("names = %v, want %v", names, want)
+	}
+	if rows[0].LatestFlow != 1.5 || rows[0].Attributes["feature_id"] != "abc" {
+		t.Errorf("first = %+v", rows[0])
+	}
+	if v, ok := rows[1].Attributes["feature_id"]; !ok || v != nil {
+		t.Errorf("null feature_id not kept as returned: %v", rows[1].Attributes)
+	}
+	if _, ok := rows[2].Attributes["feature_id"]; ok {
+		t.Error("missing feature_id appeared in Attributes")
 	}
 }
 
@@ -398,6 +436,16 @@ func TestQueryRetriesOnce(t *testing.T) {
 	for name, tc := range map[string]struct {
 		first func(w http.ResponseWriter)
 	}{
+		"500": {func(w http.ResponseWriter) { http.Error(w, "oops", http.StatusInternalServerError) }},
+		"service error 500": {func(w http.ResponseWriter) {
+			fmt.Fprint(w, `{"error":{"code":500,"message":"Unable to complete operation.","details":[]}}`)
+		}},
+		"connection closed": {func(w http.ResponseWriter) {
+			conn, _, err := w.(http.Hijacker).Hijack()
+			if err == nil {
+				conn.Close()
+			}
+		}},
 		"503": {func(w http.ResponseWriter) { http.Error(w, "down", http.StatusServiceUnavailable) }},
 		"502": {func(w http.ResponseWriter) { http.Error(w, "down", http.StatusBadGateway) }},
 		"504": {func(w http.ResponseWriter) { http.Error(w, "down", http.StatusGatewayTimeout) }},

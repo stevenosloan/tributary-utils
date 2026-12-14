@@ -312,3 +312,19 @@ func TestRateLimitOptions(t *testing.T) {
 		t.Errorf("Latest: got %v", err)
 	}
 }
+
+func TestDailyCutsTimestampsToDates(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, fc("",
+			dv("s1", "2026-11-03T00:00:00+00:00", `"3"`),
+			dv("s1", "2026-11-02", `"2"`),
+			dv("s1", "2026-11", `"9"`),
+			dv("s1", "", `"9"`),
+		))
+	}))
+	defer srv.Close()
+	got, err := NewClient(&Options{BaseURL: srv.URL}).Daily(ctx, "a", "00060", "2026-11-01", "2026-11-05")
+	if err != nil || len(got) != 2 || got[0].Date != "2026-11-02" || got[1].Date != "2026-11-03" || got[1].Value != 3 {
+		t.Errorf("got %+v, %v", got, err)
+	}
+}

@@ -49,7 +49,7 @@ One `Row` per reach the service has a row for:
 
 | Field | Meaning |
 |-------|---------|
-| `COMID`, `Name`, `StreamOrder`, `HUC6` | The reach. `Name` is often `Unnamed Stream` |
+| `COMID`, `Name`, `StreamOrder`, `HUC6` | The reach. `Name` is often `Unnamed Stream`. `COMID` is 0 when the row's `feature_id` isn't a usable ID (missing, null, not a whole positive number); `Attributes` still has it, and such rows sort first |
 | `NWMVersion` | The model version that made the values, e.g. `3.1` |
 | `ReferenceTime`, `ValidTime`, `UpdateTime` | UTC. The start of the model run, the time the values are for, and when the service stored them. A time that can't be read is the zero `time.Time` |
 | `AverageFlow` | Flow averaged over the window (`average_flow_7day` or `average_flow_14day`) |
@@ -108,8 +108,9 @@ If any batch fails, the whole call fails and no rows are returned.
 
 ## Retry
 
-A request that fails with 502, 503 or 504, or times out, or whose 200 answer
-carries a service error with one of those codes, is retried once after 500ms
-(cut short if the context ends). Other failures, including every other service
-error and `exceededTransferLimit`, are not retried. There are no rate-limit
-retry options here.
+A request is retried once after 500ms (cut short if the context ends) when it
+times out, gets no response at all (for example a connection the server
+dropped), or fails with 500, 502, 503 or 504, either as the HTTP status or as
+the code of a service error in a 200 answer. Other failures are not retried:
+other statuses such as 400, other service codes, `exceededTransferLimit` and
+bodies that don't decode. There are no rate-limit retry options here.

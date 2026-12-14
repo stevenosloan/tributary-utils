@@ -35,9 +35,10 @@ type DailyValue struct {
 //
 // Days with no value, and values that are NaN or infinite or equal to the
 // -999999 sentinel, are left out, so a gauge with no daily values in the
-// window gives an empty result, not an error. If the gauge has several series
-// for the parameter, the values of all of them are returned, each with its
-// SeriesID. An empty site or parameter code, a date that isn't
+// window gives an empty result, not an error. A row whose time is shorter than
+// a date is left out, and a longer one (a timestamp) is cut to its date. If
+// the gauge has several series for the parameter, the values of all of them
+// are returned, each with its SeriesID. An empty site or parameter code, a date that isn't
 // "YYYY-MM-DD", or a start after end is an *Error without a request.
 func (c *Client) Daily(ctx context.Context, siteNo, parameterCode, start, end string) ([]DailyValue, error) {
 	const op = "daily"
@@ -69,14 +70,14 @@ func (c *Client) Daily(ctx context.Context, siteNo, parameterCode, start, end st
 	}
 	out := []DailyValue{}
 	for _, p := range props {
-		if p.Value == nil {
+		if p.Value == nil || len(p.Time) < len(dateLayout) {
 			continue
 		}
 		v, err := strconv.ParseFloat(*p.Value, 64)
 		if err != nil || v == sentinel || math.IsNaN(v) || math.IsInf(v, 0) {
 			continue
 		}
-		out = append(out, DailyValue{SeriesID: p.SeriesID, Date: p.Time, Value: v, Approval: p.Approval})
+		out = append(out, DailyValue{SeriesID: p.SeriesID, Date: p.Time[:len(dateLayout)], Value: v, Approval: p.Approval})
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].Date != out[j].Date {

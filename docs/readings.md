@@ -92,6 +92,8 @@ metadata isn't fetched, so there is no sublocation here; a long window of
 `00003`, the daily mean; `Daily` doesn't fetch the daily maximum or minimum. A date is a day in the gauge's own time zone (`Location.TimeZone`).
 Paging, the API key and next-link checks work as for `History`, and so do
 the dropped values: missing, `NaN`, infinite, unparseable or `-999999`.
+A row whose `time` is shorter than `YYYY-MM-DD` is dropped too, and a longer
+one (a timestamp) is cut to its date, so `DailyValue.Date` is always a date.
 
 The API returns rows in no particular order. `Daily` sorts them by date, then
 series ID, and a window with no values gives an empty slice, not an error. A

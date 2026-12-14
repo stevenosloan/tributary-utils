@@ -101,7 +101,9 @@ func (e *Error) Timeout() bool { return upstream.Timeout(e.Status, e.Err) }
 
 // Row is the anomaly of one reach.
 type Row struct {
-	COMID       int // NHDPlusV2 reach
+	// COMID is the NHDPlusV2 reach; 0 when the row's feature_id isn't a usable
+	// ID (missing, null, not a whole positive number). Attributes still has it.
+	COMID       int
 	Name        string
 	StreamOrder int
 	HUC6        string // USGS hydrologic unit
@@ -190,9 +192,9 @@ func wait(ctx context.Context, d time.Duration) error {
 // as "unknown reach"; the 14-day layer includes the normal band.
 //
 // The COMIDs are asked for in batches, a few at a time, and the rows merged.
-// A request that fails with 502, 503 or 504, or times out, or whose answer
-// carries a service error with one of those codes, is retried once after a
-// short pause. Any other failure, including a batch the service cut short
+// A request that fails with 500, 502, 503 or 504, times out, gets no response,
+// or whose answer carries a service error with one of those codes, is retried
+// once after a short pause. Any other failure, including a batch the service cut short
 // (exceededTransferLimit), fails the whole call with an *Error: no partial
 // result is returned. A COMID that isn't positive, or a Window that isn't one
 // of the constants, is an *Error without a request.
@@ -244,14 +246,21 @@ func (c *Client) fetch(ctx context.Context, w Window, comids []int) ([]Row, erro
 	return c.fetchOnce(ctx, w, comids)
 }
 
+// retryable reports whether a failure may be passing: a timeout, no response
+// at all (a dropped connection), or a 500, 502, 503 or 504, whether as the
+// HTTP status or as the code in a service error. Other statuses, other
+// service codes and decode errors are not.
 func retryable(e *Error) bool {
-	var se *ServiceError
 	code := e.Status
-	if errors.As(e.Err, &se) {
+	var se *ServiceError
+	switch {
+	case errors.As(e.Err, &se):
 		code = se.Code
+	case code == 0:
+		return true
 	}
 	switch code {
-	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+	case http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
 		return true
 	}
 	return e.Timeout()
@@ -290,11 +299,7 @@ func (c *Client) fetchOnce(ctx context.Context, w Window, comids []int) ([]Row, 
 	}
 	rows := make([]Row, 0, len(r.Features))
 	for _, f := range r.Features {
-		row, err := newRow(w, f.Attributes)
-		if err != nil {
-			return nil, &Error{Op: op, Status: status, Err: fmt.Errorf("decoding response: %w", err)}
-		}
-		rows = append(rows, row)
+		rows = append(rows, newRow(w, f.Attributes))
 	}
 	return rows, nil
 }
