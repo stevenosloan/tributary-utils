@@ -53,7 +53,10 @@ stable:
 
 A `Day` has `Samples`, how many years of values the percentiles are drawn from
 (fewer for young gauges and for `02-29`), and `Percentiles`, `Point{Percentile,
-Value}` pairs sorted by percentile.
+Value}` pairs sorted by percentile. Missing values (`"nan"` or null) are left
+out of `Percentiles`, but the day itself stays, so a day whose values are all
+missing has its `Samples` and no points. `Max` and `Min` series often have
+many such days.
 
 A gauge with no percentiles for the parameter gives an empty result, not an
 error. That includes a site number USGS doesn't know: the API answers it with

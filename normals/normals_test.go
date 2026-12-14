@@ -117,8 +117,12 @@ func TestDayOfYearDropsMissing(t *testing.T) {
 		t.Fatalf("got %+v, %v", got, err)
 	}
 	days := got[0].Days
-	if len(days) != 3 {
-		t.Fatalf("days = %+v; want 01-01, 01-03, 01-05 only", days)
+	if len(days) != 4 {
+		t.Fatalf("days = %+v; want 01-01, 01-02, 01-03, 01-05", days)
+	}
+	// A day with every value missing is kept, with its samples and no points.
+	if d := days["01-02"]; d.Samples != 30 || len(d.Percentiles) != 0 {
+		t.Errorf("01-02 = %+v; want 30 samples and no percentiles", d)
 	}
 	if want := []Point{{50, 5.5}}; !reflect.DeepEqual(days["01-01"].Percentiles, want) {
 		t.Errorf("01-01 = %v", days["01-01"].Percentiles)
@@ -131,10 +135,21 @@ func TestDayOfYearDropsMissing(t *testing.T) {
 	}
 }
 
+func TestDayOfYearAllMissing(t *testing.T) {
+	// A series whose values are all missing is still listed: its days carry
+	// sample counts, and its statistic says what the gauge has.
+	c := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, page("", "s1", day("01-01", "day_of_year", `["nan","nan","nan"]`)))
+	})
+	got, err := c.DayOfYear(ctx, "a", "00060")
+	if err != nil || len(got) != 1 || len(got[0].Days) != 1 || len(got[0].Days["01-01"].Percentiles) != 0 {
+		t.Fatalf("got %+v, %v; want one series with one empty day", got, err)
+	}
+}
+
 func TestDayOfYearNoData(t *testing.T) {
 	for name, body := range map[string]string{
 		"unknown site": `{"type":"FeatureCollection","features":[],"next":null}`,
-		"no days":      page("", "s1", day("01-01", "day_of_year", `["nan","nan","nan"]`)),
 		"other type":   page("", "s1", day("01-01", "month_of_year", `["1","2","3"]`)),
 		"no features":  `{}`,
 	} {

@@ -231,7 +231,8 @@ type dayProps struct {
 }
 
 // day returns the day's percentiles. ok is false for a day that isn't by day
-// of year, or has no usable percentile.
+// of year. A day whose values are all missing is kept, with its sample count
+// and no percentiles: the API listed it, and callers may count such days.
 func (d dayProps) day() (day Day, ok bool) {
 	if d.Type != dayOfYear || d.TimeOfYear == "" {
 		return day, false
@@ -241,9 +242,6 @@ func (d dayProps) day() (day Day, ok bool) {
 			continue
 		}
 		day.Percentiles = append(day.Percentiles, Point{Percentile: p.v, Value: d.Values[i].v})
-	}
-	if len(day.Percentiles) == 0 {
-		return day, false
 	}
 	slices.SortStableFunc(day.Percentiles, func(a, b Point) int { return cmp.Compare(a.Percentile, b.Percentile) })
 	day.Samples = d.SampleCount
