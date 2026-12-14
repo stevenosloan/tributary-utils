@@ -1,0 +1,29 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -84.2125278,
+     34.42627778
+    ]
+   },
+   "properties": {
+    "identifier": "USGS-02390000",
+    "navigation": "https://api.water.usgs.gov/nldi/linked-data/nwissite/USGS-02390000/navigation",
+    "name": "AMICALOLA CREEK NEAR DAWSONVILLE, GA.",
+    "source": "nwissite",
+    "sourceName": "NWIS Surface Water Sites",
+    "comid": 6495864,
+    "type": "hydrolocation",
+    "uri": "https://waterdata.usgs.gov/monitoring-location/USGS-02390000",
+    "reachcode": "03150104000306",
+    "measure": 100.0,
+    "mainstem": "https://geoconnex.us/ref/mainstems/1703770"
+   },
+   "id": "USGS-02390000"
+  }
+ ]
+}

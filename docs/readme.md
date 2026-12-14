@@ -9,15 +9,16 @@ private URLs (see the workspace readme).
 utils/
 ├── gauges/          # package gauges: lat/long -> nearby USGS gauges
 │   └── render/      # package render: Result -> SVG drawing
-├── readings/        # package readings: gauge site numbers -> latest and past values
+├── readings/        # package readings: gauge site numbers -> latest, past and daily values, gauge location
+├── normals/         # package normals: gauge site number -> day-of-year percentiles
 ├── modelflow/       # package modelflow: COMID -> National Water Model streamflow
+│   └── anomaly/     # package anomaly: COMIDs -> how unusual the model flow is for the time of year
 ├── weather/         # package weather: lat/long -> NWS observations and forecast
 ├── cache/           # package cache: Store interface, in-memory store
 ├── internal/        # upstream (request, decode, cache) and httpx (Parallel, Truncate), shared by the packages above
 ├── cmd/
 │   ├── gauges/      # CLI: table/JSON output, -svg to draw
 │   ├── modelflow/   # CLI: model flow for a COMID or a point
-│   ├── flowcheck/   # CLI: record NWM forecasts, score them against gauges
 │   └── weather/     # CLI: stations table, -at, -forecast, -json
 └── docs/            # you are here
 ```
@@ -28,9 +29,10 @@ thin wrapper over its package.
 | Doc | Covers |
 |-----|--------|
 | [gauges.md](gauges.md) | How `gauges.Find` works, data sources, drawing, known limits |
-| [readings.md](readings.md) | Latest and past gauge readings: source, what comes back, API key |
+| [readings.md](readings.md) | Latest, past and daily gauge readings, gauge location: source, what comes back, API key, rate-limit retries |
+| [normals.md](normals.md) | Day-of-year percentiles per gauge: source, what comes back, quirks, rate-limit retries |
 | [modelflow.md](modelflow.md) | National Water Model flow per reach: source, series, errors, caching, accuracy |
-| [flowcheck.md](flowcheck.md) | Measuring how accurate NWM short-range forecasts are against gauges: what it shows, how to run it |
+| [anomaly.md](anomaly.md) | How unusual the model flow is for the time of year, per reach: source, fields, units, errors, retry |
 | [weather.md](weather.md) | NWS observations and forecast: User-Agent, nearby stations, precipitation totals, caching |
 | [cache.md](cache.md) | The `Store` interface, the in-memory store, writing your own |
 
@@ -48,6 +50,4 @@ go run ./cmd/gauges -svg out.svg <lat> <lon>      # draw the result
 go run ./cmd/modelflow <comid>                    # model flow for a reach
 go run ./cmd/modelflow -at <lat> <lon>            # snap a point, then model flow
 go run ./cmd/weather -forecast -ua '(app, contact)' <lat> <lon>  # conditions and forecast
-go run ./cmd/flowcheck record -sites cmd/flowcheck/sites.txt -dir <dir>  # save current forecasts
-go run ./cmd/flowcheck report -dir <dir>          # score saved forecasts against gauges
 ```

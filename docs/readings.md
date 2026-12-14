@@ -26,6 +26,20 @@ for _, v := range vs {
 }
 ```
 
+For daily values, `Daily` returns a gauge's daily mean of one parameter
+between two dates, and `Location` describes the gauge itself:
+
+```go
+days, err := c.Daily(ctx, "02390000", "00060", "2026-11-01", "2026-11-10")
+for _, d := range days {
+	fmt.Println(d.Date, d.Value, d.Approval)
+}
+loc, err := c.Location(ctx, "02390000")
+if errors.Is(err, readings.ErrUnknownSite) {
+	// no such gauge
+}
+```
+
 ## Source
 
 The USGS Water Data OGC API, `https://api.waterdata.usgs.gov/ogcapi/v1`
@@ -65,6 +79,50 @@ A gauge with several sensors for the parameter returns the values of all of
 them, told apart by `Value.SeriesID`; filter on it to pick one. Series
 metadata isn't fetched, so there is no sublocation here; a long window of
 15-minute values is many rows (a day is 96 per series).
+
+### Daily
+
+`Daily` reads one collection:
+
+| Op (`Error.Op`) | Request | Gives |
+|-----------------|---------|-------|
+| `daily` | `GET /collections/daily/items?monitoring_location_id=USGS-<site>&parameter_code=<code>&statistic_id=00003&time=<start>/<end>` | One value per day: date, value, approval, series ID |
+
+`start` and `end` are `YYYY-MM-DD` dates, both included. The statistic is
+`00003`, the daily mean; `Daily` doesn't fetch the daily maximum or minimum. A date is a day in the gauge's own time zone (`Location.TimeZone`).
+Paging, the API key and next-link checks work as for `History`, and so do
+the dropped values: missing, `NaN`, infinite, unparseable or `-999999`.
+
+The API returns rows in no particular order. `Daily` sorts them by date, then
+series ID, and a window with no values gives an empty slice, not an error. A
+gauge with several sensors for the parameter returns all their values,
+told apart by `DailyValue.SeriesID`. An empty site or parameter code, a date
+that isn't `YYYY-MM-DD`, or a `start` after `end` is an `*Error` without a
+request. Open-ended windows (`..`) aren't accepted.
+
+`DailyValue.SeriesID` is the series ID that `normals.Series.ID` uses, so a
+day's value can be matched with that series' percentiles for the same day
+([normals.md](normals.md)).
+
+### Location
+
+`Location` reads one monitoring location:
+
+| Op (`Error.Op`) | Request | Gives |
+|-----------------|---------|-------|
+| `monitoring-locations` | `GET /collections/monitoring-locations/items/USGS-<site>` | Name, drainage area, position, time zone |
+
+| Field | Meaning |
+|-------|---------|
+| `Name` | e.g. `AMICALOLA CREEK NEAR DAWSONVILLE, GA.` |
+| `DrainageAreaMi2` | Square miles draining to the gauge. `nil` when USGS has none on record |
+| `Lat`, `Lon` | Position of the gauge |
+| `TimeZone` | Abbreviation such as `EST`; `""` if not given |
+| `UsesDST` | `*bool`: whether the zone observes daylight saving time; `nil` when USGS doesn't say |
+
+The API answers an unknown site number with a 404, which `Location` returns
+as `ErrUnknownSite`, not an `*Error`. An empty site number is an `*Error`
+without a request.
 
 ### Metadata cache
 
@@ -118,4 +176,29 @@ sublocation. Values that are missing, `NaN` or infinite, or equal to the
 `*Error` reports a failed request: `Op` names the collection, `Status` is the
 HTTP status (0 when no response arrived), and `Timeout()` reports whether it
 timed out, on our side or as a 504. The default client allows 30s per
-request. A 429 means the rate limit was hit; an API key raises it.
+request. A 429 means the rate limit was hit; an API key raises it, and
+`RetryAfter` holds the wait a 429 asked for (0 if it gave none, or for any other status).
+
+`ErrUnknownSite` is returned bare, not wrapped in an `*Error`, when `Location`
+finds no such gauge.
+
+## Rate-limit retries
+
+USGS sends no rate-limit headers; the only signal is a 429 response, whose
+`Retry-After` header (seconds or an HTTP date) says how long to wait. By
+default a 429 is returned at once. To wait it out, set both options:
+
+```go
+c := readings.NewClient(&readings.Options{
+	RateLimitRetries: 3,               // repeat a request answered with 429 up to 3 times
+	RateLimitBackoff: 2 * time.Second, // first wait; the default
+})
+```
+
+Each repeat waits twice as long as the one before (2s, 4s, 8s), or the
+`Retry-After` if that is longer. If the `Retry-After` is longer than all the
+waits together (14s here), it gives up at once with the 429 rather than
+waiting for it. The waits end early if the context is done, and the error then
+wraps both the 429 and the context's error. This applies to every request the
+client makes, `Latest` and `History` included, and each request retries on
+its own.

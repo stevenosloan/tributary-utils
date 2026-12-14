@@ -10,6 +10,7 @@ package readings
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -46,11 +47,18 @@ const maxConcurrent = 4
 // metaTTL is how long a gauge's series metadata is cached.
 const metaTTL = 24 * time.Hour
 
+// ErrUnknownSite is returned by Location when the API has no gauge with the
+// site number.
+var ErrUnknownSite = errors.New("readings: unknown site")
+
 // Error reports a failed request to the Water Data API.
 type Error struct {
 	Op     string // the collection queried, e.g. "latest-continuous"
 	Status int    // HTTP status; 0 if no response arrived
-	Err    error
+	// RetryAfter is the wait a 429 response asked for; 0 if it asked for none
+	// or the response wasn't a 429.
+	RetryAfter time.Duration
+	Err        error
 }
 
 func (e *Error) Error() string { return fmt.Sprintf("readings: %s: %v", e.Op, e.Err) }
@@ -86,6 +94,15 @@ type Options struct {
 	// APIKey is an optional api.data.gov key; requests without one get lower
 	// rate limits.
 	APIKey string
+	// RateLimitRetries is how many times a request the API answers with 429
+	// (rate limit hit) is repeated after a wait. 0, the default, never
+	// retries and reports the 429 at once.
+	RateLimitRetries int
+	// RateLimitBackoff is the first wait before a repeat, doubled for each
+	// later one, or the response's Retry-After if that is longer; defaults to
+	// 2s. A Retry-After longer than all the waits together gives up at once.
+	// Ignored unless RateLimitRetries is positive.
+	RateLimitBackoff time.Duration
 }
 
 // Client queries the Water Data API. It is safe for concurrent use.
@@ -114,7 +131,8 @@ func NewClient(opts *Options) *Client {
 		header = http.Header{"X-Api-Key": {o.APIKey}}
 	}
 	return &Client{
-		up:   upstream.New(upstream.Config{Base: cmp.Or(o.BaseURL, DefaultBaseURL), HTTP: o.HTTPClient, Header: header}),
+		up: upstream.New(upstream.Config{Base: cmp.Or(o.BaseURL, DefaultBaseURL), HTTP: o.HTTPClient, Header: header,
+			Retry: upstream.NewRetryPolicy(o.RateLimitRetries, o.RateLimitBackoff)}),
 		now:  time.Now,
 		meta: map[string]siteMeta{},
 	}
@@ -435,7 +453,7 @@ func fetch[T any](ctx context.Context, c *Client, op string, q url.Values, dst *
 func (c *Client) get(ctx context.Context, op, u string, dst any) error {
 	status, err := c.up.GetJSON(ctx, u, dst)
 	if err != nil {
-		return &Error{Op: op, Status: status, Err: err}
+		return &Error{Op: op, Status: status, RetryAfter: upstream.RetryAfter(err), Err: err}
 	}
 	return nil
 }
