@@ -149,8 +149,33 @@ one request.
 `DownPath`, and `Tributaries` when `Options.Tributaries` is set) plus the query
 inputs, so a result can be drawn without more requests.
 
+## Looking up one gauge
+
+`Client.Site(ctx, siteNo)` looks a gauge up by its site number, without a
+point or any navigation, in one request:
+
+```go
+site, err := c.Site(ctx, "02390000") // or "USGS-02390000"
+if errors.Is(err, gauges.ErrUnknownSite) {
+	// NLDI has no gauge with that number
+}
+fmt.Println(site.Name, site.COMID, site.ReachCode, site.URL)
+```
+
+It asks `GET /nwissite/USGS-<siteNo>` (`Op` `nwissite`). `Site` has `ID`,
+`SiteNo`, `Name`, `Lat`, `Lon`, `COMID`, `ReachCode` (the NHDPlus reach code)
+and `URL` (the waterdata.usgs.gov page, as `MonitoringLocationURL(ID)`). The
+`COMID` is the reach NLDI indexes the gauge to, the same one `Find` reports,
+so it feeds `modelflow` ([modelflow.md](modelflow.md)) directly. NLDI sends it
+as a number; a string is also accepted.
+
+NLDI answers an unknown site number with a 404, and `Site` returns
+`ErrUnknownSite` for it (and for a 200 with no gauge in it). That is not
+`ErrNoCatchment`, which is for points.
+
 ## Errors
 
+- `ErrUnknownSite`: `Site` found no gauge with that site number.
 - `ErrNoCatchment`: the point isn't on the NHDPlus network (NLDI 404).
 - `*NLDIError`: an NLDI request failed. `Op` names the call (`snap`,
   `UT nwissite`, `DM flowlines`, ...), `Status` is the HTTP status (0 when no
@@ -193,8 +218,9 @@ which gauges are returned. The table is capped at `render.Options.MaxRows`
   maps to the reach it drains into). A large `SnapKm` is the signal; show
   users the snapped reach so they can move the point.
 - **Tributary gauges** have no network distance.
-- **Reported errors.** Direction and position can still be wrong in practice
-  (see the site notes on letting users report bad gauge locations).
+- **Reported errors.** Direction and position can still be wrong in practice,
+  so an app showing results may want a way for users to report a bad gauge
+  location or direction.
 
 ## Not yet implemented
 

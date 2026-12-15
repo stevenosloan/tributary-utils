@@ -33,7 +33,8 @@ for _, g := range res.Gauges {
 ```
 
 `c.Snap(ctx, lat, lon)` only finds the river reach the point lands on (one
-request), with `SnapKm` to check it's the stream you meant.
+request), with `SnapKm` to check it's the stream you meant. `c.Site(ctx,
+siteNo)` looks one gauge up by its site number, with its reach COMID.
 
 ### Docs
 
@@ -54,7 +55,9 @@ for _, r := range got["01646500"] {
 ```
 
 `c.History(ctx, siteNo, parameterCode, start, end)` returns the values a gauge
-reported over a time window.
+reported over a time window, `c.Daily(...)` its daily means between two dates,
+and `c.Location(ctx, siteNo)` its name, position, drainage area and time zone.
+A rate-limited request can be repeated after a wait: see `RateLimitRetries`.
 
 Details: [docs/readings.md](docs/readings.md).
 
@@ -91,8 +94,39 @@ if run := res.Run(modelflow.ShortRange); run != nil { // nil if that series fail
 }
 ```
 
-`cmd/flowcheck` measures how accurate the forecasts are against gauges.
-Details: [docs/modelflow.md](docs/modelflow.md), [docs/flowcheck.md](docs/flowcheck.md).
+Details: [docs/modelflow.md](docs/modelflow.md).
+
+### modelflow/anomaly
+
+How unusual a reach's recent model flow is for the time of year: the 7-day or
+14-day average, the percentile bands it is compared with, and the category it
+falls in, for any number of COMIDs, from NOAA's analysis anomaly map service.
+
+```go
+c := anomaly.NewClient(nil)
+rows, err := c.Query(ctx, anomaly.Window14Day, []int{6495864, 6495372})
+for _, r := range rows { // reaches the service has no row for are absent
+	fmt.Println(r.COMID, r.Category, r.AverageFlow, r.P25, r.P75)
+}
+```
+
+Details: [docs/anomaly.md](docs/anomaly.md).
+
+## normals
+
+What is normal for a gauge on a calendar day: the 5th to 95th percentiles of
+its daily discharge (or another parameter) over the years it has reported,
+from the USGS Water Data Statistics API. An API key is optional.
+
+```go
+c := normals.NewClient(nil)
+series, err := c.DayOfYear(ctx, "02390000", "00060") // one Series per statistic
+for _, s := range series {
+	fmt.Println(s.Statistic, s.Days["12-14"].Percentiles)
+}
+```
+
+Details: [docs/normals.md](docs/normals.md).
 
 ## cache
 

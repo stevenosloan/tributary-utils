@@ -1,0 +1,47 @@
+{
+ "displayFieldName": "name",
+ "fieldAliases": {
+  "feature_id": "NWM Feature ID",
+  "name": "Name",
+  "strm_order": "Stream Order",
+  "huc6": "USGS HUC6",
+  "nwm_vers": "NWM Version",
+  "reference_time": "Reference Time",
+  "valid_time": "Valid Time",
+  "average_flow_7day": "7-Day Average Streamflow (cfs)",
+  "latest_flow": "Latest Streamflow (cfs)",
+  "anom_cat_7day": "Current Anomaly Category",
+  "prcntle_95": "95th Percentile Streamflow (cfs)",
+  "prcntle_90": "90th Percentile Streamflow (cfs)",
+  "prcntle_75": "75th Percentile Streamflow (cfs)",
+  "prcntle_25": "25th Percentile Streamflow (cfs)",
+  "prcntle_10": "10th Percentile Streamflow (cfs)",
+  "prcntle_5": "5th Percentile Streamflow (cfs)",
+  "update_time": "Update Time",
+  "oid": "oid"
+ },
+ "features": [
+  {
+   "attributes": {
+    "feature_id": "101",
+    "name": "Unnamed Stream",
+    "strm_order": 3,
+    "huc6": "120200",
+    "nwm_vers": "3.1",
+    "reference_time": "2026-12-13 00:00:00 UTC",
+    "valid_time": "2026-12-13 00:00:00",
+    "latest_flow": 3.17832293,
+    "prcntle_95": 9.244,
+    "prcntle_90": 7.116,
+    "prcntle_75": 3.751,
+    "prcntle_25": 0.14,
+    "prcntle_10": 0.05,
+    "prcntle_5": 0.03,
+    "update_time": "2026-12-13 00:50:35 UTC",
+    "oid": 1,
+    "average_flow_7day": 0.0123,
+    "anom_cat_7day": "Low (<= 5th)"
+   }
+  }
+ ]
+}

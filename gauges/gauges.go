@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/stevenosloan/tributary-utils/internal/httpx"
@@ -32,6 +33,10 @@ const DefaultDistanceKm = 25
 // ErrNoCatchment is returned when the point isn't on the NHDPlus network
 // (open ocean, outside the US, etc).
 var ErrNoCatchment = errors.New("gauges: no catchment found at point")
+
+// ErrUnknownSite is returned by Site when NLDI has no gauge with the site
+// number.
+var ErrUnknownSite = errors.New("gauges: unknown site")
 
 // NLDIError reports a failed NLDI request: which call failed and why.
 type NLDIError struct {
@@ -299,6 +304,74 @@ func (c *Client) get(ctx context.Context, op, path string, q url.Values) (*featu
 		return nil, &NLDIError{Op: op, Status: status, Err: err}
 	}
 	return &fc, nil
+}
+
+// Site is a USGS gauge looked up by site number, with the reach it sits on.
+type Site struct {
+	ID       string // full identifier, e.g. "USGS-02390000"
+	SiteNo   string // ID without the "USGS-" prefix
+	Name     string
+	Lat, Lon float64
+	// COMID is the NHDPlusV2 reach the gauge is indexed to, 0 if NLDI gave
+	// none. It is the COMID Find reports for the gauge.
+	COMID     int
+	ReachCode string // NHDPlus reach code, e.g. "03150104000306"
+	URL       string // monitoring-location page
+}
+
+// Site looks a gauge up by site number, e.g. "02390000" (a "USGS-" prefix is
+// also accepted), in one NLDI request. A number NLDI doesn't know gives
+// ErrUnknownSite; an empty one is an *NLDIError (Op "nwissite") without a
+// request, and any other failure is an *NLDIError.
+func (c *Client) Site(ctx context.Context, siteNo string) (*Site, error) {
+	const op = "nwissite"
+	no := strings.TrimPrefix(strings.TrimSpace(siteNo), "USGS-")
+	if no == "" {
+		return nil, &NLDIError{Op: op, Err: errors.New("empty site number")}
+	}
+	var fc struct {
+		Features []struct {
+			Geometry struct {
+				Coordinates []float64 `json:"coordinates"`
+			} `json:"geometry"`
+			Properties struct {
+				Identifier string          `json:"identifier"`
+				Name       string          `json:"name"`
+				COMID      json.RawMessage `json:"comid"` // a number, or a string
+				ReachCode  string          `json:"reachcode"`
+			} `json:"properties"`
+		} `json:"features"`
+	}
+	status, err := c.up.GetJSON(ctx, "/nwissite/"+url.PathEscape("USGS-"+no), &fc)
+	var se *upstream.StatusError
+	if errors.As(err, &se) && se.Status == http.StatusNotFound {
+		return nil, ErrUnknownSite
+	}
+	if err != nil {
+		return nil, &NLDIError{Op: op, Status: status, Err: err}
+	}
+	if len(fc.Features) == 0 {
+		return nil, ErrUnknownSite
+	}
+	f := fc.Features[0]
+	s := &Site{ID: f.Properties.Identifier, Name: f.Properties.Name, ReachCode: f.Properties.ReachCode}
+	if s.ID == "" {
+		s.ID = "USGS-" + no
+	}
+	s.SiteNo = strings.TrimPrefix(s.ID, "USGS-")
+	s.URL = MonitoringLocationURL(s.ID)
+	if len(f.Geometry.Coordinates) >= 2 {
+		s.Lon, s.Lat = f.Geometry.Coordinates[0], f.Geometry.Coordinates[1]
+	}
+	if raw := strings.Trim(strings.TrimSpace(string(f.Properties.COMID)), `"`); raw != "" && raw != "null" {
+		// NLDI has sent the COMID as a number; a string is tolerated.
+		id, err := strconv.Atoi(raw)
+		if err != nil {
+			return nil, &NLDIError{Op: op, Status: status, Err: fmt.Errorf("decoding response: comid %q: %w", raw, err)}
+		}
+		s.COMID = id
+	}
+	return s, nil
 }
 
 // Snap is a point placed on the river network.

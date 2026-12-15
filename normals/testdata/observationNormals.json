@@ -1,0 +1,288 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -83.07277778,
+     35.66722222
+    ]
+   },
+   "properties": {
+    "monitoring_location_id": "USGS-03460000",
+    "monitoring_location_name": "CATALOOCHEE CREEK NEAR CATALOOCHEE, NC",
+    "site_type": "Stream",
+    "site_type_code": "ST",
+    "country_code": "US",
+    "state_code": "37",
+    "county_code": "087",
+    "data": [
+     {
+      "parameter_code": "00060",
+      "unit_of_measure": "ft^3/s",
+      "parent_time_series_id": "d9d52584244d452bbd89b2b26d615b18",
+      "parent_statistic_id": "00002",
+      "parent_statistic_name": "Min",
+      "values": [
+       {
+        "time_of_year": "01-01",
+        "time_of_year_type": "day_of_year",
+        "values": [
+         "nan",
+         "60.95",
+         "90.275",
+         "124.0",
+         "160.0",
+         "nan",
+         "nan"
+        ],
+        "percentiles": [
+         "5",
+         "10",
+         "25",
+         "50",
+         "75",
+         "90",
+         "95"
+        ],
+        "sample_count": 14,
+        "approval_status": "approved",
+        "computation_id": "95567209-1e79-42cb-b917-7b87352bb472",
+        "computation": "percentile"
+       },
+       {
+        "time_of_year": "02-28",
+        "time_of_year_type": "day_of_year",
+        "values": [
+         "nan",
+         "63.14",
+         "95.5",
+         "106.0",
+         "140.0",
+         "294.2",
+         "nan"
+        ],
+        "percentiles": [
+         "5",
+         "10",
+         "25",
+         "50",
+         "75",
+         "90",
+         "95"
+        ],
+        "sample_count": 15,
+        "approval_status": "approved",
+        "computation_id": "16115b14-1874-4605-9442-edbf409debf2",
+        "computation": "percentile"
+       },
+       {
+        "time_of_year": "02-29",
+        "time_of_year_type": "day_of_year",
+        "values": [
+         "nan",
+         "nan",
+         "95.5",
+         "109.0",
+         "215.0",
+         "nan",
+         "nan"
+        ],
+        "percentiles": [
+         "5",
+         "10",
+         "25",
+         "50",
+         "75",
+         "90",
+         "95"
+        ],
+        "sample_count": 3,
+        "approval_status": "approved",
+        "computation_id": "f3501942-b2e5-4ebc-b363-c5ef8c05523a",
+        "computation": "percentile"
+       }
+      ]
+     },
+     {
+      "parameter_code": "00060",
+      "unit_of_measure": "ft^3/s",
+      "parent_time_series_id": "840cb817e5bf4ea98c31714742b4a3cf",
+      "parent_statistic_id": "00001",
+      "parent_statistic_name": "Max",
+      "values": [
+       {
+        "time_of_year": "01-01",
+        "time_of_year_type": "day_of_year",
+        "values": [
+         "nan",
+         "70.04",
+         "93.4",
+         "156.0",
+         "267.0",
+         "523.4",
+         "nan"
+        ],
+        "percentiles": [
+         "5",
+         "10",
+         "25",
+         "50",
+         "75",
+         "90",
+         "95"
+        ],
+        "sample_count": 15,
+        "approval_status": "approved",
+        "computation_id": "de374175-b3fd-417a-88e8-25716495dcbf",
+        "computation": "percentile"
+       },
+       {
+        "time_of_year": "02-28",
+        "time_of_year_type": "day_of_year",
+        "values": [
+         "nan",
+         "86.78",
+         "104.0",
+         "151.0",
+         "285.0",
+         "467.2",
+         "nan"
+        ],
+        "percentiles": [
+         "5",
+         "10",
+         "25",
+         "50",
+         "75",
+         "90",
+         "95"
+        ],
+        "sample_count": 15,
+        "approval_status": "approved",
+        "computation_id": "b77baa38-e140-4aec-aec2-6460294c9343",
+        "computation": "percentile"
+       },
+       {
+        "time_of_year": "02-29",
+        "time_of_year_type": "day_of_year",
+        "values": [
+         "nan",
+         "nan",
+         "121.0",
+         "181.0",
+         "267.0",
+         "nan",
+         "nan"
+        ],
+        "percentiles": [
+         "5",
+         "10",
+         "25",
+         "50",
+         "75",
+         "90",
+         "95"
+        ],
+        "sample_count": 3,
+        "approval_status": "approved",
+        "computation_id": "d62e4be1-f36e-4979-a1f4-2c7b78eaa038",
+        "computation": "percentile"
+       }
+      ]
+     },
+     {
+      "parameter_code": "00060",
+      "unit_of_measure": "ft^3/s",
+      "parent_time_series_id": "4690a15b408342718bde2c7adacf59a2",
+      "parent_statistic_id": "00003",
+      "parent_statistic_name": "Mean",
+      "values": [
+       {
+        "time_of_year": "01-01",
+        "time_of_year_type": "day_of_year",
+        "values": [
+         "38.48",
+         "50.0",
+         "69.8",
+         "117.5",
+         "170.5",
+         "332.0",
+         "397.95"
+        ],
+        "percentiles": [
+         "5",
+         "10",
+         "25",
+         "50",
+         "75",
+         "90",
+         "95"
+        ],
+        "sample_count": 82,
+        "approval_status": "approved",
+        "computation_id": "de95d9d9-7e2e-46d1-96d0-3ca463b55efb",
+        "computation": "percentile"
+       },
+       {
+        "time_of_year": "02-28",
+        "time_of_year_type": "day_of_year",
+        "values": [
+         "55.6",
+         "77.27",
+         "100.5",
+         "143.5",
+         "222.0",
+         "303.6",
+         "439.8"
+        ],
+        "percentiles": [
+         "5",
+         "10",
+         "25",
+         "50",
+         "75",
+         "90",
+         "95"
+        ],
+        "sample_count": 82,
+        "approval_status": "approved",
+        "computation_id": "b3a550ac-9578-43ee-bb39-2a50d68cd0bd",
+        "computation": "percentile"
+       },
+       {
+        "time_of_year": "02-29",
+        "time_of_year_type": "day_of_year",
+        "values": [
+         "55.1",
+         "69.76",
+         "94.0",
+         "116.0",
+         "191.0",
+         "247.4",
+         "425.5"
+        ],
+        "percentiles": [
+         "5",
+         "10",
+         "25",
+         "50",
+         "75",
+         "90",
+         "95"
+        ],
+        "sample_count": 21,
+        "approval_status": "approved",
+        "computation_id": "00b2be1a-102f-43ed-ad55-42d2e274fc6a",
+        "computation": "percentile"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ],
+ "next": null
+}

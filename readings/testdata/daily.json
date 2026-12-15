@@ -1,0 +1,153 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "time_series_id": "dcc379f993e7483c81b7161d8b05d2ea",
+    "monitoring_location_id": "USGS-02390000",
+    "parameter_code": "00060",
+    "statistic_id": "00003",
+    "time": "2026-11-01",
+    "value": "47.7",
+    "unit_of_measure": "ft^3/s",
+    "approval_status": "Provisional",
+    "qualifier": null,
+    "last_modified": "2026-12-14T19:54:18.802493+00:00"
+   },
+   "id": "1c42639c-ee01-42c7-82d8-b542a33a3465",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -84.2125277777778,
+     34.4262777777778
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "time_series_id": "dcc379f993e7483c81b7161d8b05d2ea",
+    "monitoring_location_id": "USGS-02390000",
+    "parameter_code": "00060",
+    "statistic_id": "00003",
+    "time": "2026-11-09",
+    "value": "75.6",
+    "unit_of_measure": "ft^3/s",
+    "approval_status": "Provisional",
+    "qualifier": null,
+    "last_modified": "2026-12-14T19:54:18.802493+00:00"
+   },
+   "id": "2f3f1154-a967-4c86-b32d-e28873e070f8",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -84.2125277777778,
+     34.4262777777778
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "time_series_id": "dcc379f993e7483c81b7161d8b05d2ea",
+    "monitoring_location_id": "USGS-02390000",
+    "parameter_code": "00060",
+    "statistic_id": "00003",
+    "time": "2026-11-07",
+    "value": "92.8",
+    "unit_of_measure": "ft^3/s",
+    "approval_status": "Provisional",
+    "qualifier": null,
+    "last_modified": "2026-12-14T19:54:18.802493+00:00"
+   },
+   "id": "374e39fa-7d3a-4c56-a189-b80adcb3dd49",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -84.2125277777778,
+     34.4262777777778
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "time_series_id": "dcc379f993e7483c81b7161d8b05d2ea",
+    "monitoring_location_id": "USGS-02390000",
+    "parameter_code": "00060",
+    "statistic_id": "00003",
+    "time": "2026-11-10",
+    "value": "72.6",
+    "unit_of_measure": "ft^3/s",
+    "approval_status": "Provisional",
+    "qualifier": null,
+    "last_modified": "2026-12-14T19:54:18.802493+00:00"
+   },
+   "id": "60d1057e-a63d-48d7-a78d-38194391185e",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -84.2125277777778,
+     34.4262777777778
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "time_series_id": "dcc379f993e7483c81b7161d8b05d2ea",
+    "monitoring_location_id": "USGS-02390000",
+    "parameter_code": "00060",
+    "statistic_id": "00003",
+    "time": "2026-11-08",
+    "value": "81.3",
+    "unit_of_measure": "ft^3/s",
+    "approval_status": "Provisional",
+    "qualifier": null,
+    "last_modified": "2026-12-14T19:54:18.802493+00:00"
+   },
+   "id": "6b7bd0c5-532c-41ac-aaa0-152c4209d19b",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -84.2125277777778,
+     34.4262777777778
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "time_series_id": "dcc379f993e7483c81b7161d8b05d2ea",
+    "monitoring_location_id": "USGS-02390000",
+    "parameter_code": "00060",
+    "statistic_id": "00003",
+    "time": "2026-11-02",
+    "value": "47.9",
+    "unit_of_measure": "ft^3/s",
+    "approval_status": "Provisional",
+    "qualifier": null,
+    "last_modified": "2026-12-14T19:54:18.802493+00:00"
+   },
+   "id": "6e62e48b-8802-44e4-9eae-8ff1629cbed8",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -84.2125277777778,
+     34.4262777777778
+    ]
+   }
+  }
+ ],
+ "numberReturned": 6,
+ "links": [
+  {
+   "type": "application/geo+json",
+   "rel": "self",
+   "title": "This document as GeoJSON",
+   "href": "https://api.waterdata.usgs.gov/ogcapi/v1/collections/daily/items?f=json&monitoring_location_id=USGS-02390000&parameter_code=00060&statistic_id=00003&time=2026-11-01%2F2026-11-10&limit=10000"
+  }
+ ],
+ "timeStamp": "2026-12-14T22:28:31.732700Z"
+}
