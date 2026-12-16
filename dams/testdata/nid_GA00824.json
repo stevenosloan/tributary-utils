@@ -1,0 +1,23 @@
+{
+ "id": 549704,
+ "federalId": "GA00824",
+ "nidId": "GA00824",
+ "name": "Buford Dam",
+ "riverName": "Chattahoochee River",
+ "state": "Georgia",
+ "county": "Gwinnett",
+ "nidHeight": 231,
+ "damHeight": null,
+ "hydraulicHeight": 193,
+ "structuralHeight": 231,
+ "nidStorage": 2554000,
+ "normalStorage": 1917000,
+ "maxStorage": 2554000,
+ "surfaceArea": 47182,
+ "primaryPurposeId": 9,
+ "purposeIds": "9;5;6",
+ "latitude": 34.16032625,
+ "longitude": -84.073875278,
+ "yearCompleted": 1958,
+ "drainageArea": 1040
+}

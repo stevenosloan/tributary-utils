@@ -1,0 +1,109 @@
+{
+ "type": "FeatureCollection",
+ "numberMatched": 6,
+ "numberReturned": 6,
+ "features": [
+  {
+   "type": "Feature",
+   "id": 1000008,
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -122.3094,
+     40.6408
+    ]
+   },
+   "properties": {
+    "name": "Ross No. 2",
+    "provider_id": "CA00935",
+    "nhdpv2_comid": null,
+    "drainage_area_sqkm": 0.5956977
+   }
+  },
+  {
+   "type": "Feature",
+   "id": 1008520,
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -122.3341,
+     40.5979
+    ]
+   },
+   "properties": {
+    "name": "Lema",
+    "provider_id": "CA00937",
+    "nhdpv2_comid": null,
+    "drainage_area_sqkm": 0.5697978
+   }
+  },
+  {
+   "type": "Feature",
+   "id": 1015955,
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -122.3057,
+     40.6028
+    ]
+   },
+   "properties": {
+    "name": "Nash",
+    "provider_id": "CA01029",
+    "nhdpv2_comid": "https://geoconnex.us/nhdplusv2/comid/2495290",
+    "drainage_area_sqkm": 1.0618959
+   }
+  },
+  {
+   "type": "Feature",
+   "id": 1079009,
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -122.4192,
+     40.7186
+    ]
+   },
+   "properties": {
+    "name": "Shasta",
+    "provider_id": "CA10186",
+    "nhdpv2_comid": null,
+    "drainage_area_sqkm": 17262.28335
+   }
+  },
+  {
+   "type": "Feature",
+   "id": 1079013,
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -122.4454,
+     40.612
+    ]
+   },
+   "properties": {
+    "name": "Keswick",
+    "provider_id": "CA10160",
+    "nhdpv2_comid": "https://geoconnex.us/nhdplusv2/comid/2495224",
+    "drainage_area_sqkm": 16524.1362
+   }
+  },
+  {
+   "type": "Feature",
+   "id": 1079026,
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -122.3944,
+     40.5922
+    ]
+   },
+   "properties": {
+    "name": "Anderson Cottonwood - Redding, Lake",
+    "provider_id": "CA00226",
+    "nhdpv2_comid": null,
+    "drainage_area_sqkm": 17767.3314
+   }
+  }
+ ]
+}

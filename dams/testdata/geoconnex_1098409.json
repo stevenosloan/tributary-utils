@@ -1,0 +1,32 @@
+{
+ "type": "Feature",
+ "properties": {
+  "fid": 98043,
+  "id": 1098409,
+  "uri": "https://geoconnex.us/ref/dams/1098409",
+  "name": "Buford Dam - Saddle Dike 2",
+  "description": "Reference feature for USACE National Inventory of Dams: GA00824S002",
+  "subjectof": "https://nid.sec.usace.army.mil#/dams/system/GA00824S002/summary",
+  "provider": "https://nid.usace.army.mil",
+  "provider_id": "GA00824S002",
+  "nhdpv2_comid": "https://geoconnex.us/nhdplusv2/comid/2051313",
+  "nhdpv2_reachcode_uri": "https://geoconnex.us/nhdplusv2/reachcode/03130001007288",
+  "nhdpv2_reachcode": "03130001007288",
+  "nhdpv2_reach_measure": 100.0,
+  "drainage_area_sqkm": 2678.04966,
+  "drainage_area_sqkm_nhdpv2": 2681.2062,
+  "index_type": "automatic_network_closest_drainage_area",
+  "mainstem_uri": "https://geoconnex.us/ref/mainstems/1673188",
+  "feature_data_source": "https://nid.sec.usace.army.mil#/downloads"
+ },
+ "id": 1098409,
+ "geometry": {
+  "type": "Point",
+  "coordinates": [
+   -84.076805,
+   34.165927000000096
+  ]
+ },
+ "prev": 1098408,
+ "next": 1098410
+}
