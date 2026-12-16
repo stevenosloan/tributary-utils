@@ -5,7 +5,8 @@
 //
 // It uses the USGS Water Data Statistics API. Each gauge has one series per
 // parameter and statistic (daily mean, daily maximum, daily minimum), so
-// results list every series found.
+// results list every series found. WaterYears returns a gauge's mean for each
+// water year instead, from which a long-term mean annual flow follows.
 package normals
 
 import (
@@ -36,7 +37,7 @@ const maxPages = 100
 
 // Error reports a failed request to the Statistics API.
 type Error struct {
-	Op     string // the endpoint queried, "observationNormals"
+	Op     string // the endpoint queried, "observationNormals" or "observationIntervals"
 	Status int    // HTTP status; 0 if no response arrived
 	// RetryAfter is the wait a 429 response asked for; 0 if it asked for none
 	// or the response wasn't a 429.
@@ -203,6 +204,168 @@ func (c *Client) DayOfYear(ctx context.Context, siteNo, parameterCode string) ([
 		return out[i].ID < out[j].ID || out[i].ID == out[j].ID && out[i].Statistic < out[j].Statistic
 	})
 	return out, nil
+}
+
+// Year is one water year's value. A water year runs from October 1 to
+// September 30 and is named by the year it ends in.
+type Year struct {
+	WaterYear int // e.g. 2025 for October 2024 to September 2025
+	// Start and End are the first and last day behind Value, as YYYY-MM-DD. A
+	// partial year ends early (the current year, or one whose approved data
+	// stops) or starts late (the first year of a record).
+	Start, End string
+	// Samples is how many days of approved values Value is drawn from; a full
+	// year has 365 or 366.
+	Samples  int
+	Value    float64 // in the series' unit
+	Approval string  // as reported, e.g. "approved"
+}
+
+// YearSeries is the yearly values of one statistic of one time series.
+type YearSeries struct {
+	ID        string // the time series identifier, as in Series.ID
+	Statistic string // "Mean" for a mean of daily means
+	Unit      string // e.g. "ft^3/s"
+	Years     []Year // sorted by WaterYear
+}
+
+// WaterYears returns the arithmetic mean of one parameter (e.g. "00060",
+// discharge) at a gauge for each water year of its record, sorted by series
+// ID, then statistic. siteNo is as for DayOfYear.
+//
+// The means come from approved daily values only, and partial years are kept
+// with their Samples so callers can choose to leave them out. A year whose
+// value the API couldn't compute (it sends "nan") is left out. A water year
+// repeated in the response, or on another page, counts once, the later value
+// replacing the earlier. The mean of the
+// yearly values of the complete years is the gauge's mean annual flow.
+//
+// A gauge with no yearly values for the parameter, including a site number the
+// API doesn't know, gives an empty result, not an error. An empty site or
+// parameter code is an *Error without a request. Paging is followed as for
+// DayOfYear.
+func (c *Client) WaterYears(ctx context.Context, siteNo, parameterCode string) ([]YearSeries, error) {
+	const op = "observationIntervals"
+	site := strings.TrimPrefix(strings.TrimSpace(siteNo), "USGS-")
+	code := strings.TrimSpace(parameterCode)
+	switch {
+	case site == "":
+		return nil, &Error{Op: op, Err: fmt.Errorf("empty site number")}
+	case code == "":
+		return nil, &Error{Op: op, Err: fmt.Errorf("empty parameter code")}
+	}
+	q := url.Values{
+		"monitoring_location_id": {"USGS-" + site},
+		"parameter_code":         {code},
+		"interval_type":          {"WY"},
+		"computation_type":       {"arithmetic_mean"},
+	}
+
+	type key struct{ id, statistic string }
+	// Years are keyed by water year, so one repeated in the response or on a
+	// later page replaces the earlier value instead of counting twice.
+	byKey := map[key]*YearSeries{}
+	byYear := map[key]map[int]Year{}
+	seen := map[string]bool{}
+	token := ""
+	for page := 0; ; page++ {
+		if page == maxPages {
+			return nil, &Error{Op: op, Err: fmt.Errorf("more than %d pages", maxPages)}
+		}
+		if token != "" {
+			q.Set("next_token", token)
+		}
+		var p intervalResponse
+		status, err := c.up.GetJSON(ctx, "/observationIntervals?"+q.Encode(), &p)
+		if err != nil {
+			return nil, &Error{Op: op, Status: status, RetryAfter: upstream.RetryAfter(err), Err: err}
+		}
+		for _, f := range p.Features {
+			for _, d := range f.Properties.Data {
+				if d.ParameterCode != "" && d.ParameterCode != code {
+					continue
+				}
+				k := key{d.SeriesID, d.Statistic}
+				s := byKey[k]
+				if s == nil {
+					s = &YearSeries{ID: d.SeriesID, Statistic: d.Statistic, Unit: d.Unit}
+					byKey[k] = s
+					byYear[k] = map[int]Year{}
+				}
+				for _, v := range d.Values {
+					if y, ok := v.year(); ok {
+						byYear[k][y.WaterYear] = y
+					}
+				}
+			}
+		}
+		token = ""
+		if p.Next != nil {
+			token = *p.Next
+		}
+		if token == "" || seen[token] {
+			break
+		}
+		seen[token] = true
+	}
+
+	out := []YearSeries{}
+	for k, s := range byKey {
+		for _, y := range byYear[k] {
+			s.Years = append(s.Years, y)
+		}
+		if len(s.Years) > 0 {
+			slices.SortFunc(s.Years, func(a, b Year) int { return cmp.Compare(a.WaterYear, b.WaterYear) })
+			out = append(out, *s)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].ID < out[j].ID || out[i].ID == out[j].ID && out[i].Statistic < out[j].Statistic
+	})
+	return out, nil
+}
+
+type intervalResponse struct {
+	Features []struct {
+		Properties struct {
+			Data []intervalSeriesProps `json:"data"`
+		} `json:"properties"`
+	} `json:"features"`
+	Next *string `json:"next"`
+}
+
+type intervalSeriesProps struct {
+	ParameterCode string          `json:"parameter_code"`
+	Unit          string          `json:"unit_of_measure"`
+	SeriesID      string          `json:"parent_time_series_id"`
+	Statistic     string          `json:"parent_statistic_name"`
+	Values        []intervalProps `json:"values"`
+}
+
+type intervalProps struct {
+	Start       string `json:"start_date"`
+	End         string `json:"end_date"`
+	Type        string `json:"interval_type"`
+	Value       number `json:"value"`
+	SampleCount int    `json:"sample_count"`
+	Approval    string `json:"approval_status"`
+}
+
+// year returns the water year. ok is false for a value that is missing, isn't
+// a water year, or whose start date can't be read.
+func (v intervalProps) year() (y Year, ok bool) {
+	if !v.Value.ok || (v.Type != "" && v.Type != "water_year") {
+		return y, false
+	}
+	t, err := time.Parse(time.DateOnly, v.Start)
+	if err != nil {
+		return y, false
+	}
+	wy := t.Year()
+	if t.Month() >= time.October {
+		wy++
+	}
+	return Year{WaterYear: wy, Start: v.Start, End: v.End, Samples: v.SampleCount, Value: v.Value.v, Approval: v.Approval}, true
 }
 
 type response struct {

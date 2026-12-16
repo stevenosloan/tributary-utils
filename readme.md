@@ -124,7 +124,11 @@ series, err := c.DayOfYear(ctx, "02390000", "00060") // one Series per statistic
 for _, s := range series {
 	fmt.Println(s.Statistic, s.Days["12-14"].Percentiles)
 }
+years, err := c.WaterYears(ctx, "02390000", "00060") // mean for each water year
 ```
+
+`WaterYears` returns the yearly means, partial years marked by their sample
+counts, for working out a gauge's mean annual flow.
 
 Details: [docs/normals.md](docs/normals.md).
 
