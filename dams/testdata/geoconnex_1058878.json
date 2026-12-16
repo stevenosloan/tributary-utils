@@ -1,0 +1,32 @@
+{
+ "type": "Feature",
+ "properties": {
+  "fid": 33995,
+  "id": 1058878,
+  "uri": "https://geoconnex.us/ref/dams/1058878",
+  "name": "Fausett Lake Dam - Faucetts Lake Dam, Fausetts Lake Dam",
+  "description": "Reference feature for USACE National Inventory of Dams: GA00136",
+  "subjectof": "https://nid.sec.usace.army.mil#/dams/system/GA00136/summary",
+  "provider": "https://nid.usace.army.mil",
+  "provider_id": "GA00136",
+  "nhdpv2_comid": "https://geoconnex.us/nhdplusv2/comid/6494932",
+  "nhdpv2_reachcode_uri": "https://geoconnex.us/nhdplusv2/reachcode/03150104000345",
+  "nhdpv2_reachcode": "03150104000345",
+  "nhdpv2_reach_measure": 2.546,
+  "drainage_area_sqkm": 25.2885273952924,
+  "drainage_area_sqkm_nhdpv2": 25.1541,
+  "index_type": "nawqa_on_network_da_match",
+  "mainstem_uri": "https://geoconnex.us/ref/mainstems/1703770",
+  "feature_data_source": "https://doi.org/10.5066/P92S9ZX6"
+ },
+ "id": 1058878,
+ "geometry": {
+  "type": "Point",
+  "coordinates": [
+   -84.28009932962044,
+   34.52851217348814
+  ]
+ },
+ "prev": 1058877,
+ "next": 1058879
+}

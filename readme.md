@@ -132,6 +132,31 @@ counts, for working out a gauge's mean annual flow.
 
 Details: [docs/normals.md](docs/normals.md).
 
+## dams
+
+The dams on the main stem upstream of a river reach (an NHDPlusV2 COMID), with
+each one's distance along the river and the network's drainage area at its
+site, then a dam's size and purposes from the National Inventory of Dams.
+
+```go
+c := dams.NewClient(nil)
+found, err := c.Upstream(ctx, 2045337, 0) // 0: the default 150 km; nearest first
+for _, d := range found {
+	if d.NIDID == "" {
+		continue
+	}
+	inv, err := c.Inventory(ctx, d.NIDID) // storage in acre-feet, heights in feet
+	if err == nil && inv.NormalStorage != nil { // nil when the NID has no value
+		fmt.Println(d.Name, d.NetworkKm, *inv.NormalStorage, inv.Purposes)
+	}
+}
+```
+
+It only reports; judging whether a dam controls a reach is the caller's job.
+Drainage area does not say how big a dam is.
+
+Details: [docs/dams.md](docs/dams.md).
+
 ## cache
 
 A small `Store` interface (bytes with a TTL) that `weather` and `modelflow`

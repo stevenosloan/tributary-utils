@@ -1,0 +1,32 @@
+{
+ "type": "Feature",
+ "properties": {
+  "fid": 93851,
+  "id": 1079013,
+  "uri": "https://geoconnex.us/ref/dams/1079013",
+  "name": "Keswick",
+  "description": "Reference feature for USACE National Inventory of Dams: CA10160",
+  "subjectof": "https://nid.sec.usace.army.mil#/dams/system/CA10160/summary",
+  "provider": "https://nid.usace.army.mil",
+  "provider_id": "CA10160",
+  "nhdpv2_comid": "https://geoconnex.us/nhdplusv2/comid/2495224",
+  "nhdpv2_reachcode_uri": "https://geoconnex.us/nhdplusv2/reachcode/18020154004088",
+  "nhdpv2_reachcode": "18020154004088",
+  "nhdpv2_reach_measure": 100.0,
+  "drainage_area_sqkm": 16524.1362,
+  "drainage_area_sqkm_nhdpv2": 15479.6859,
+  "index_type": "automatic_network_closest_drainage_area",
+  "mainstem_uri": "https://geoconnex.us/ref/mainstems/1",
+  "feature_data_source": "https://nid.sec.usace.army.mil#/downloads"
+ },
+ "id": 1079013,
+ "geometry": {
+  "type": "Point",
+  "coordinates": [
+   -122.4454,
+   40.612
+  ]
+ },
+ "prev": 1079012,
+ "next": 1079014
+}

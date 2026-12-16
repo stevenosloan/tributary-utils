@@ -1,0 +1,32 @@
+{
+ "type": "Feature",
+ "properties": {
+  "fid": 98452,
+  "id": 1077199,
+  "uri": "https://geoconnex.us/ref/dams/1077199",
+  "name": "Buford Dam - Lake Sidney Lanier",
+  "description": "Reference feature for USACE National Inventory of Dams: GA00824",
+  "subjectof": "https://nid.sec.usace.army.mil#/dams/system/GA00824/summary",
+  "provider": "https://nid.usace.army.mil",
+  "provider_id": "GA00824",
+  "nhdpv2_comid": "https://geoconnex.us/nhdplusv2/comid/2045337",
+  "nhdpv2_reachcode_uri": "https://geoconnex.us/nhdplusv2/reachcode/03130001000025",
+  "nhdpv2_reachcode": "03130001000025",
+  "nhdpv2_reach_measure": 62.9869,
+  "drainage_area_sqkm": 2693.5896,
+  "drainage_area_sqkm_nhdpv2": 2681.8704,
+  "index_type": "automatic_network_closest_drainage_area",
+  "mainstem_uri": "https://geoconnex.us/ref/mainstems/1673188",
+  "feature_data_source": "https://nid.sec.usace.army.mil#/downloads"
+ },
+ "id": 1077199,
+ "geometry": {
+  "type": "Point",
+  "coordinates": [
+   -84.073875278,
+   34.16032625
+  ]
+ },
+ "prev": 1077198,
+ "next": 1077200
+}
