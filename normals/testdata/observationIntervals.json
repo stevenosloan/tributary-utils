@@ -1,0 +1,106 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -74.97966667,
+     41.94641667
+    ]
+   },
+   "properties": {
+    "monitoring_location_id": "USGS-01420500",
+    "monitoring_location_name": "BEAVER KILL AT COOKS FALLS NY",
+    "site_type": "Stream",
+    "site_type_code": "ST",
+    "country_code": "US",
+    "state_code": "36",
+    "county_code": "025",
+    "data": [
+     {
+      "parameter_code": "00060",
+      "unit_of_measure": "ft^3/s",
+      "parent_time_series_id": "faa95c04993443cab14855dab545d273",
+      "parent_statistic_id": "00003",
+      "parent_statistic_name": "Mean",
+      "values": [
+       {
+        "start_date": "1913-07-25",
+        "end_date": "1913-09-30",
+        "interval_type": "water_year",
+        "value": "94.206",
+        "sample_count": 68,
+        "approval_status": "approved",
+        "computation_id": "7c1ee727-6bb7-4a0a-8477-ba072eb031be",
+        "computation": "arithmetic_mean"
+       },
+       {
+        "start_date": "1913-10-01",
+        "end_date": "1914-09-30",
+        "interval_type": "water_year",
+        "value": "681.816",
+        "sample_count": 282,
+        "approval_status": "approved",
+        "computation_id": "59a9afcf-9f89-4304-8a26-b7e670e218bc",
+        "computation": "arithmetic_mean"
+       },
+       {
+        "start_date": "1962-10-01",
+        "end_date": "1963-09-30",
+        "interval_type": "water_year",
+        "value": "386.825",
+        "sample_count": 365,
+        "approval_status": "approved",
+        "computation_id": "5f72a474-30d0-4675-94a3-eb60f09af627",
+        "computation": "arithmetic_mean"
+       },
+       {
+        "start_date": "1963-10-01",
+        "end_date": "1964-09-30",
+        "interval_type": "water_year",
+        "value": "398.32",
+        "sample_count": 366,
+        "approval_status": "approved",
+        "computation_id": "cedde4d4-89c2-4659-a9d8-bdf5bcdc942b",
+        "computation": "arithmetic_mean"
+       },
+       {
+        "start_date": "2023-10-01",
+        "end_date": "2024-09-30",
+        "interval_type": "water_year",
+        "value": "660.724",
+        "sample_count": 366,
+        "approval_status": "approved",
+        "computation_id": "7da46741-0f33-4e10-a999-9cc9c18ba933",
+        "computation": "arithmetic_mean"
+       },
+       {
+        "start_date": "2024-10-01",
+        "end_date": "2025-09-30",
+        "interval_type": "water_year",
+        "value": "489.933",
+        "sample_count": 365,
+        "approval_status": "approved",
+        "computation_id": "46d43ec3-bd26-4584-9012-2964cbb2a610",
+        "computation": "arithmetic_mean"
+       },
+       {
+        "start_date": "2025-10-01",
+        "end_date": "2026-06-23",
+        "interval_type": "water_year",
+        "value": "554.939",
+        "sample_count": 266,
+        "approval_status": "approved",
+        "computation_id": "74c96986-6e15-4e9d-ba09-6992fdb8ec3e",
+        "computation": "arithmetic_mean"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ],
+ "next": null
+}

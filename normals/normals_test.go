@@ -311,3 +311,199 @@ func TestDayOfYearKeepsStatisticsApart(t *testing.T) {
 		t.Errorf("got %+v", got)
 	}
 }
+
+func yearsFixture(t *testing.T) string {
+	t.Helper()
+	b, err := os.ReadFile("testdata/observationIntervals.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// yearsPage builds a response with one series, whose years are given as
+// start, end and value; the sample count is 365.
+func yearsPage(next, id string, years ...[3]string) string {
+	n := "null"
+	if next != "" {
+		n = fmt.Sprintf("%q", next)
+	}
+	var vs []string
+	for _, y := range years {
+		vs = append(vs, fmt.Sprintf(`{"start_date":%q,"end_date":%q,"interval_type":"water_year","value":%q,"sample_count":365,"approval_status":"approved"}`, y[0], y[1], y[2]))
+	}
+	return fmt.Sprintf(`{"features":[{"properties":{"data":[{"parameter_code":"00060","unit_of_measure":"ft^3/s","parent_time_series_id":%q,"parent_statistic_name":"Mean","values":[%s]}]}}],"next":%s}`,
+		id, strings.Join(vs, ","), n)
+}
+
+func TestWaterYears(t *testing.T) {
+	var reqs []*http.Request
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reqs = append(reqs, r)
+		fmt.Fprint(w, yearsFixture(t))
+	}))
+	defer srv.Close()
+	c := NewClient(&Options{BaseURL: srv.URL, APIKey: "k"})
+
+	got, err := c.WaterYears(ctx, "USGS-01420500", "00060")
+	if err != nil || len(got) != 1 {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	s := got[0]
+	if s.ID != "faa95c04993443cab14855dab545d273" || s.Statistic != "Mean" || s.Unit != "ft^3/s" || len(s.Years) != 7 {
+		t.Fatalf("series = %+v", s)
+	}
+	// The first year of the record is partial: it starts in July, in water year
+	// 1913, and the next one starts in October 1913, so it is water year 1914.
+	if want := (Year{WaterYear: 1913, Start: "1913-07-25", End: "1913-09-30", Samples: 68, Value: 94.206, Approval: "approved"}); s.Years[0] != want {
+		t.Errorf("first = %+v, want %+v", s.Years[0], want)
+	}
+	if y := s.Years[1]; y.WaterYear != 1914 || y.Samples != 282 {
+		t.Errorf("second = %+v", y)
+	}
+	// The current year is partial and ends early.
+	if want := (Year{WaterYear: 2026, Start: "2025-10-01", End: "2026-06-23", Samples: 266, Value: 554.939, Approval: "approved"}); s.Years[6] != want {
+		t.Errorf("last = %+v, want %+v", s.Years[6], want)
+	}
+	if y := s.Years[5]; y.WaterYear != 2025 || y.Samples != 365 {
+		t.Errorf("2025 = %+v", y)
+	}
+
+	if len(reqs) != 1 {
+		t.Fatalf("got %d requests", len(reqs))
+	}
+	q := reqs[0].URL.Query()
+	if reqs[0].URL.Path != "/observationIntervals" || q.Get("monitoring_location_id") != "USGS-01420500" ||
+		q.Get("parameter_code") != "00060" || q.Get("interval_type") != "WY" || q.Get("computation_type") != "arithmetic_mean" ||
+		q.Has("next_token") || reqs[0].Header.Get("X-Api-Key") != "k" {
+		t.Errorf("request = %s, key %q", reqs[0].URL, reqs[0].Header.Get("X-Api-Key"))
+	}
+}
+
+func TestWaterYearsDropsMissing(t *testing.T) {
+	c := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		// Out of order on purpose: results are sorted by water year.
+		fmt.Fprint(w, yearsPage("", "s1",
+			[3]string{"2021-10-01", "2022-09-30", "12.5"},
+			[3]string{"2019-10-01", "2020-09-30", "nan"},
+			[3]string{"2018-10-01", "2019-09-30", ""},
+			[3]string{"bad", "2018-09-30", "7"},
+			[3]string{"2017-10-01", "2018-09-30", "7"},
+		))
+	})
+	got, err := c.WaterYears(ctx, "a", "00060")
+	if err != nil || len(got) != 1 {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	var wys []int
+	for _, y := range got[0].Years {
+		wys = append(wys, y.WaterYear)
+	}
+	if want := []int{2018, 2022}; !reflect.DeepEqual(wys, want) {
+		t.Errorf("water years = %v, want %v", wys, want)
+	}
+}
+
+func TestWaterYearsNoData(t *testing.T) {
+	other := strings.Replace(yearsPage("", "s1", [3]string{"2021-10-01", "2022-09-30", "1"}), `"00060"`, `"00065"`, 1)
+	for name, body := range map[string]string{
+		"unknown site":    `{"type":"FeatureCollection","features":[],"next":null}`,
+		"other parameter": other,
+		"no features":     `{}`,
+	} {
+		c := serve(t, func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, body) })
+		got, err := c.WaterYears(ctx, "0239000", "00060")
+		if err != nil || got == nil || len(got) != 0 {
+			t.Errorf("%s: got %v, %v; want empty, nil", name, got, err)
+		}
+	}
+}
+
+func TestWaterYearsPaging(t *testing.T) {
+	var tokens []string
+	c := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		tok := r.URL.Query().Get("next_token")
+		tokens = append(tokens, tok)
+		switch tok {
+		case "":
+			fmt.Fprint(w, yearsPage("t1", "s1", [3]string{"2021-10-01", "2022-09-30", "1"}))
+		case "t1":
+			fmt.Fprint(w, yearsPage("t1", "s1", [3]string{"2022-10-01", "2023-09-30", "2"}))
+		default:
+			t.Errorf("unexpected token %q", tok)
+		}
+	})
+	got, err := c.WaterYears(ctx, "a", "00060")
+	if err != nil || len(got) != 1 || len(got[0].Years) != 2 {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	if want := []string{"", "t1"}; !reflect.DeepEqual(tokens, want) {
+		t.Errorf("tokens = %q, want %q", tokens, want)
+	}
+
+	n := 0
+	c = serve(t, func(w http.ResponseWriter, r *http.Request) {
+		n++
+		fmt.Fprint(w, yearsPage(fmt.Sprint("t", n), "s1", [3]string{"2021-10-01", "2022-09-30", "1"}))
+	})
+	_, err = c.WaterYears(ctx, "a", "00060")
+	var ne *Error
+	if !errors.As(err, &ne) || n != maxPages || !strings.Contains(err.Error(), "pages") {
+		t.Errorf("endless: got %v after %d requests", err, n)
+	}
+}
+
+func TestWaterYearsErrors(t *testing.T) {
+	called := false
+	c := serve(t, func(w http.ResponseWriter, r *http.Request) { called = true })
+	var ne *Error
+	for name, args := range map[string][2]string{"empty site": {"USGS-", "00060"}, "empty code": {"a", " "}} {
+		_, err := c.WaterYears(ctx, args[0], args[1])
+		if !errors.As(err, &ne) || ne.Op != "observationIntervals" || ne.Status != 0 {
+			t.Errorf("%s: got %v", name, err)
+		}
+	}
+	if called {
+		t.Error("bad arguments made a request")
+	}
+
+	status := http.StatusTooManyRequests
+	c = serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if status == http.StatusTooManyRequests {
+			w.Header().Set("Retry-After", "17")
+		}
+		w.WriteHeader(status)
+	})
+	_, err := c.WaterYears(ctx, "a", "00060")
+	if !errors.As(err, &ne) || ne.Op != "observationIntervals" || ne.Status != 429 || ne.RetryAfter != 17*time.Second {
+		t.Errorf("429: got %v", err)
+	}
+	status = http.StatusInternalServerError
+	_, err = c.WaterYears(ctx, "a", "00060")
+	if !errors.As(err, &ne) || ne.Status != 500 || ne.Op != "observationIntervals" {
+		t.Errorf("500: got %v", err)
+	}
+}
+
+func TestWaterYearsRepeatedYear(t *testing.T) {
+	// 2022 comes twice on the first page and again on the second: one year,
+	// the last value.
+	c := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("next_token") == "" {
+			fmt.Fprint(w, yearsPage("t1", "s1",
+				[3]string{"2021-10-01", "2022-09-30", "1"},
+				[3]string{"2021-10-01", "2022-09-30", "2"}))
+			return
+		}
+		fmt.Fprint(w, yearsPage("", "s1",
+			[3]string{"2021-10-01", "2022-09-30", "3"},
+			[3]string{"2022-10-01", "2023-09-30", "4"}))
+	})
+	got, err := c.WaterYears(ctx, "a", "00060")
+	if err != nil || len(got) != 1 || len(got[0].Years) != 2 {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	if y := got[0].Years; y[0].WaterYear != 2022 || y[0].Value != 3 || y[1].WaterYear != 2023 || y[1].Value != 4 {
+		t.Errorf("years = %+v", y)
+	}
+}

@@ -10,7 +10,7 @@ utils/
 ├── gauges/          # package gauges: lat/long -> nearby USGS gauges
 │   └── render/      # package render: Result -> SVG drawing
 ├── readings/        # package readings: gauge site numbers -> latest, past and daily values, gauge location
-├── normals/         # package normals: gauge site number -> day-of-year percentiles
+├── normals/         # package normals: gauge site number -> day-of-year percentiles, mean for each water year
 ├── modelflow/       # package modelflow: COMID -> National Water Model streamflow
 │   └── anomaly/     # package anomaly: COMIDs -> how unusual the model flow is for the time of year
 ├── weather/         # package weather: lat/long -> NWS observations and forecast
@@ -30,7 +30,7 @@ thin wrapper over its package.
 |-----|--------|
 | [gauges.md](gauges.md) | How `gauges.Find` works, data sources, drawing, known limits |
 | [readings.md](readings.md) | Latest, past and daily gauge readings, gauge location: source, what comes back, API key, rate-limit retries |
-| [normals.md](normals.md) | Day-of-year percentiles per gauge: source, what comes back, quirks, rate-limit retries |
+| [normals.md](normals.md) | Day-of-year percentiles and water-year means per gauge: source, what comes back, quirks, rate-limit retries |
 | [modelflow.md](modelflow.md) | National Water Model flow per reach: source, series, errors, caching, accuracy |
 | [anomaly.md](anomaly.md) | How unusual the model flow is for the time of year, per reach: source, fields, units, errors, retry |
 | [weather.md](weather.md) | NWS observations and forecast: User-Agent, nearby stations, precipitation totals, caching |
