@@ -153,14 +153,15 @@ for _, d := range found {
 ```
 
 It only reports; judging whether a dam controls a reach is the caller's job.
-Drainage area does not say how big a dam is.
+Drainage area does not say how big a dam is. Results are cached for a day.
 
 Details: [docs/dams.md](docs/dams.md).
 
 ## cache
 
-A small `Store` interface (bytes with a TTL) that `weather` and `modelflow`
-cache through, with an in-memory default; pass your own to share a cache.
+A small `Store` interface (bytes with a TTL) that `dams`, `modelflow` and
+`weather` cache through, with an in-memory default; pass your own to share a
+cache.
 Details: [docs/cache.md](docs/cache.md).
 
 ## License
