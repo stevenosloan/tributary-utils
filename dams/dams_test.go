@@ -12,6 +12,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
+
+	"github.com/stevenosloan/tributary-utils/cache"
 )
 
 var ctx = context.Background()
@@ -37,7 +40,10 @@ type fake struct {
 	hits   []string
 }
 
-func (f *fake) client() *Client {
+func (f *fake) client() *Client { return f.clientWith(Options{}) }
+
+// clientWith is client with o's options, its base URLs replaced by the fake's.
+func (f *fake) clientWith(o Options) *Client {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		f.hits = append(f.hits, r.URL.Path)
@@ -60,7 +66,15 @@ func (f *fake) client() *Client {
 		fmt.Fprint(w, b)
 	}))
 	f.t.Cleanup(srv.Close)
-	return NewClient(&Options{NLDIBaseURL: srv.URL + "/nldi", GeoconnexBaseURL: srv.URL + "/geo", NIDBaseURL: srv.URL + "/nid"})
+	o.NLDIBaseURL, o.GeoconnexBaseURL, o.NIDBaseURL = srv.URL+"/nldi", srv.URL+"/geo", srv.URL+"/nid"
+	return NewClient(&o)
+}
+
+// requests is how many requests the fake has received.
+func (f *fake) requests() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.hits)
 }
 
 func buford(t *testing.T) *fake {
@@ -556,9 +570,17 @@ func TestInventoryNotFoundIn200(t *testing.T) {
 	if _, err := f.client().Inventory(ctx, "ZZ99999"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("err = %v, want ErrNotFound", err)
 	}
-	f.bodies["/nid/dams/ZZ99998/inventory"] = `{"name":"x"}`
-	if _, err := f.client().Inventory(ctx, "ZZ99998"); !errors.Is(err, ErrNotFound) {
-		t.Errorf("body with no id: err = %v, want ErrNotFound", err)
+	// A body that isn't a dam record is a failure, not an unknown dam, and
+	// isn't cached.
+	f.bodies["/nid/dams/GA00824X/inventory"] = `{"name":"x"}`
+	c := f.client()
+	var e *Error
+	if _, err := c.Inventory(ctx, "GA00824X"); !errors.As(err, &e) || errors.Is(err, ErrNotFound) {
+		t.Errorf("body with no id: err = %v, want an *Error", err)
+	}
+	f.bodies["/nid/dams/GA00824X/inventory"] = `{"nidId":"GA00824X"}`
+	if _, err := c.Inventory(ctx, "GA00824X"); err != nil {
+		t.Errorf("after the answer recovered: %v", err)
 	}
 }
 
@@ -570,5 +592,205 @@ func TestSnapKmNotPositive(t *testing.T) {
 	}
 	if c := NewClient(&Options{SnapKm: 2.5}); c.snapKm != 2.5 {
 		t.Errorf("snapKm = %v", c.snapKm)
+	}
+}
+
+// sideChannel is a two-reach path running north from lat 34.0. The box query
+// holds: dam 1, which the navigation returns; dam 2, indexed to reach 99, off
+// the path, but about 10 m from it; and dam 3, indexed to reach 99 too, about
+// 3.7 km from it.
+func sideChannel(t *testing.T) *fake {
+	feat := func(id string, lon, lat float64, comid int) string {
+		index := "null"
+		if comid != 0 {
+			index = fmt.Sprintf(`"https://x/%d"`, comid)
+		}
+		return fmt.Sprintf(`{"id":%s,"geometry":{"coordinates":[%v,%v]},"properties":{"name":"Dam %s","provider_id":"P%s","nhdpv2_comid":%s,"drainage_area_sqkm_nhdpv2":5,"index_type":"x"}}`, id, lon, lat, id, id, index)
+	}
+	return &fake{t: t, status: map[string]int{}, bodies: map[string]string{
+		"/nldi/comid/10/navigation/UM/ref_dams": `{"features":[{"geometry":{"coordinates":[-84,34.05]},"properties":{"identifier":"1","comid":10,"measure":50}}]}`,
+		"/nldi/comid/10/navigation/UM/flowlines": `{"features":[` +
+			`{"geometry":{"coordinates":[[-84,34.1],[-84,34]]},"properties":{"nhdplus_comid":10}},` +
+			`{"geometry":{"coordinates":[[-84,34.2],[-84,34.1]]},"properties":{"nhdplus_comid":20}}]}`,
+		"/geo/collections/dams/items": `{"features":[` + feat("1", -84, 34.05, 10) + `,` +
+			feat("2", -84.0001, 34.15, 99) + `,` + feat("3", -84.04, 34.15, 0) + `,` + feat("4", -84.005, 34.15, 99) + `]}`,
+	}}
+}
+
+func TestUpstreamSideChannelDam(t *testing.T) {
+	got, err := sideChannel(t).client().Upstream(ctx, 10, 40)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].ID != "1" || got[1].ID != "2" {
+		// Dam 3, with no index, is 3.7 km away. Dam 4 is indexed to another
+		// reach and 0.46 km away: on a tributary, not a side channel.
+		t.Fatalf("got %+v, want dam 1 once, then dam 2", got)
+	}
+	if got[0].Placed != PlacedNetwork {
+		t.Errorf("dam 1 = %+v", got[0])
+	}
+	d := got[1]
+	if d.Placed != PlacedLocation || d.COMID != 20 || d.Name != "Dam 2" || d.NIDID != "P2" {
+		t.Errorf("dam 2 = %+v", d)
+	}
+	if d.SnapKm <= 0 || d.SnapKm > 0.02 {
+		t.Errorf("SnapKm = %v, want about 0.01", d.SnapKm)
+	}
+	if d.Measure == nil || math.Abs(*d.Measure-50) > 0.5 || math.Abs(d.NetworkKm-16.7) > 0.2 {
+		t.Errorf("Measure %v, NetworkKm %v, want about 50 and 16.7", d.Measure, d.NetworkKm)
+	}
+	if d.DrainageAreaKm2 != nil || d.IndexType != "" {
+		t.Errorf("area %v, index %q: the dam's own index is another reach's", d.DrainageAreaKm2, d.IndexType)
+	}
+}
+
+func TestUpstreamCache(t *testing.T) {
+	f := sideChannel(t)
+	c := f.client()
+	first, err := c.Upstream(ctx, 10, 40)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := *first[1].Measure
+	n := f.requests()
+
+	// Changing a result must not change what is cached.
+	first[0].Name = "changed"
+	*first[1].Measure = -5
+	second, err := c.Upstream(ctx, 10, 40)
+	if err != nil || len(second) != 2 {
+		t.Fatalf("got %+v, %v", second, err)
+	}
+	if f.requests() != n {
+		t.Errorf("cache hit made %d requests", f.requests()-n)
+	}
+	if second[0].Name == "changed" || *second[1].Measure != want {
+		t.Errorf("cached value was altered: %+v", second)
+	}
+	*second[1].Measure = -5
+	if third, _ := c.Upstream(ctx, 10, 40); *third[1].Measure != want {
+		t.Error("changing a cache hit altered the cached value")
+	}
+
+	// Another distance or snap distance is another result.
+	if _, err := c.Upstream(ctx, 10, 41); err != nil || f.requests() == n {
+		t.Errorf("other distance: err %v, %d new requests", err, f.requests()-n)
+	}
+	n = f.requests()
+	c.snapKm = 5
+	if got, err := c.Upstream(ctx, 10, 40); err != nil || f.requests() == n || len(got) != 3 {
+		t.Errorf("other snap distance: got %d dams, err %v", len(got), err)
+	}
+}
+
+func TestUpstreamCacheEmpty(t *testing.T) {
+	f := &fake{t: t, status: map[string]int{}, bodies: map[string]string{
+		"/nldi/comid/10/navigation/UM/ref_dams":  `{"features":[]}`,
+		"/nldi/comid/10/navigation/UM/flowlines": pathLines,
+	}}
+	c := f.client()
+	if _, err := c.Upstream(ctx, 10, 10); err != nil {
+		t.Fatal(err)
+	}
+	n := f.requests()
+	got, err := c.Upstream(ctx, 10, 10)
+	if err != nil || got == nil || len(got) != 0 {
+		t.Fatalf("got %v, %v; want empty non-nil, nil", got, err)
+	}
+	if f.requests() != n {
+		t.Errorf("cache hit made %d requests", f.requests()-n)
+	}
+}
+
+func TestInventoryCache(t *testing.T) {
+	f := buford(t)
+	f.bodies["/nid/dams/ZZ99999/inventory"] = file(t, "nid_notfound.json")
+	c := f.client()
+	first, err := c.Inventory(ctx, "GA00824")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Inventory(ctx, "ZZ99999"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+	n := f.requests()
+	*first.NormalStorage = 1
+	first.Purposes[0] = 1
+	second, err := c.Inventory(ctx, "GA00824")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *second.NormalStorage != 1917000 || second.Purposes[0] != 9 {
+		t.Errorf("cached value was altered: %+v", second)
+	}
+	if _, err := c.Inventory(ctx, "ZZ99999"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("cached not-found: err = %v, want ErrNotFound", err)
+	}
+	if f.requests() != n {
+		t.Errorf("cache hits made %d requests", f.requests()-n)
+	}
+}
+
+func TestErrorsNotCached(t *testing.T) {
+	const ref, inv = "/nldi/comid/2045337/navigation/UM/ref_dams", "/nid/dams/GA00824/inventory"
+	f := buford(t)
+	f.status[ref], f.status[inv] = http.StatusBadGateway, http.StatusBadGateway
+	c := f.client()
+	if _, err := c.Upstream(ctx, 2045337, 30); err == nil {
+		t.Fatal("want an Upstream error")
+	}
+	if _, err := c.Inventory(ctx, "GA00824"); err == nil {
+		t.Fatal("want an Inventory error")
+	}
+	delete(f.status, ref)
+	delete(f.status, inv)
+	if got, err := c.Upstream(ctx, 2045337, 30); err != nil || len(got) != 2 {
+		t.Errorf("after recovery: %+v, %v", got, err)
+	}
+	if _, err := c.Inventory(ctx, "GA00824"); err != nil {
+		t.Errorf("after recovery: %v", err)
+	}
+}
+
+func TestCacheNone(t *testing.T) {
+	f := buford(t)
+	c := f.clientWith(Options{Cache: cache.None})
+	call := func() int {
+		before := f.requests()
+		if _, err := c.Upstream(ctx, 2045337, 30); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.Inventory(ctx, "GA00824"); err != nil {
+			t.Fatal(err)
+		}
+		return f.requests() - before
+	}
+	if a, b := call(), call(); a != b {
+		t.Errorf("requests = %d then %d, want the same with no cache", a, b)
+	}
+}
+
+// ttlStore records the TTL of each write.
+type ttlStore struct {
+	cache.Store
+	ttls []time.Duration
+}
+
+func (s *ttlStore) Set(ctx context.Context, key string, val []byte, ttl time.Duration) error {
+	s.ttls = append(s.ttls, ttl)
+	return s.Store.Set(ctx, key, val, ttl)
+}
+
+func TestCacheTTL(t *testing.T) {
+	for _, tc := range []struct{ opt, want time.Duration }{{0, DefaultCacheTTL}, {time.Minute, time.Minute}} {
+		st := &ttlStore{Store: cache.NewMemory()}
+		c := buford(t).clientWith(Options{Cache: st, CacheTTL: tc.opt})
+		if _, err := c.Inventory(ctx, "GA00824"); err != nil {
+			t.Fatal(err)
+		}
+		if len(st.ttls) != 1 || st.ttls[0] != tc.want {
+			t.Errorf("CacheTTL %v wrote with %v, want %v", tc.opt, st.ttls, tc.want)
+		}
 	}
 }

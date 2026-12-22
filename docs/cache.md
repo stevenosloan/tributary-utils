@@ -1,7 +1,7 @@
 # cache
 
 `cache.Store` is a small byte store with expiry. Clients that cache take one
-(`modelflow.Options.Cache`, `weather.Options.Cache`), so a caller can keep results in process memory by
+(`dams.Options.Cache`, `modelflow.Options.Cache`, `weather.Options.Cache`), so a caller can keep results in process memory by
 default, or share them across instances by supplying its own store.
 
 ```go

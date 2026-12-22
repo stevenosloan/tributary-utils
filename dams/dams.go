@@ -4,9 +4,11 @@
 // network, each with its distance along the river and the drainage area the
 // network gives at its site. It uses the NLDI's reference dams (the dams of the
 // National Inventory of Dams, placed on the network) to find them, and one
-// request to the geoconnex reference dam service per dam for the details.
-// Inventory then returns a dam's size and purposes from the National Inventory
-// of Dams (NID) itself.
+// request to the geoconnex reference dam service per dam for the details. Dams
+// the navigation misses, unindexed or indexed to a side channel, are found by
+// their location near the path. Inventory then returns a dam's size and purposes
+// from the National Inventory of Dams (NID) itself. Results of both are cached
+// (Options.Cache).
 //
 // The package only fetches and reports. Whether a dam controls the flow of a
 // reach is for the caller to judge from distance, size and purpose.
@@ -26,6 +28,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stevenosloan/tributary-utils/cache"
 	"github.com/stevenosloan/tributary-utils/internal/httpx"
 	"github.com/stevenosloan/tributary-utils/internal/upstream"
 )
@@ -46,13 +49,24 @@ const (
 // rivers, in the one navigation request any distance costs.
 const DefaultDistanceKm = 150
 
-// DefaultSnapKm is how far from the main-stem path a dam with no network
-// index may lie and still be placed on it by location. In the one case
+// DefaultCacheTTL is how long Upstream and Inventory keep a result in the
+// cache. Dams don't move, and a lookup that isn't cached takes seconds.
+const DefaultCacheTTL = 24 * time.Hour
+
+// DefaultSnapKm is how far from the main-stem path a dam the navigation didn't
+// return may lie and still be placed on it by location. In the one case
 // checked, a large dam's point lay 0.06 km from the river while unrelated dams
 // on neighbouring streams lay 3.8 km and more away. Tighter risks missing
 // dams whose recorded point sits on an abutment, looser risks picking up dams
 // on a neighbouring river.
 const DefaultSnapKm = 1
+
+// indexedSnapKm is the snap distance for a dam indexed to a reach the
+// navigation didn't follow. Most such dams are on tributaries; the ones wanted
+// are on a side channel of the river. In the cases checked, four large dams on
+// side channels lay within 0.07 km of the path, and nearly all the small dams
+// of tributaries more than 0.25 km away.
+const indexedSnapKm = 0.25
 
 // lookupLimit bounds the reference dam requests Upstream has in flight.
 const lookupLimit = 8
@@ -60,7 +74,7 @@ const lookupLimit = 8
 // Values of Dam.Placed.
 const (
 	PlacedNetwork  = "network"  // indexed to the network by the reference dam set
-	PlacedLocation = "location" // not indexed; placed by its point lying near the path
+	PlacedLocation = "location" // not returned by the navigation; placed by its point lying near the path
 )
 
 // chunkDegrees is the largest side, in degrees, of the box one location query
@@ -110,9 +124,10 @@ type Options struct {
 	GeoconnexBaseURL string       // defaults to DefaultGeoconnexBaseURL
 	NIDBaseURL       string       // defaults to DefaultNIDBaseURL
 	HTTPClient       *http.Client // defaults to a client with a 30s timeout
-	// SnapKm is how far from the main-stem path a dam without a network index
-	// may be and still be placed by location; zero or negative uses
-	// DefaultSnapKm.
+	// SnapKm is how far from the main-stem path a dam the navigation didn't
+	// return may be and still be placed by location; zero or negative uses
+	// DefaultSnapKm. A dam the reference set indexes to another reach must be
+	// within 0.25 km, whatever this is.
 	SnapKm float64
 	// RateLimitRetries is how many times a request an API answers with 429
 	// (rate limit hit) is repeated after a wait. 0, the default, never
@@ -122,6 +137,11 @@ type Options struct {
 	// later one, or the response's Retry-After if that is longer; defaults to
 	// 2s. Ignored unless RateLimitRetries is positive.
 	RateLimitBackoff time.Duration
+	// Cache holds Upstream and Inventory results between calls. nil means a new
+	// in-memory store; cache.None disables caching.
+	Cache cache.Store
+	// CacheTTL is how long a result is kept; defaults to DefaultCacheTTL.
+	CacheTTL time.Duration
 }
 
 // Client queries the NLDI, geoconnex and the NID. It is safe for concurrent
@@ -130,6 +150,7 @@ type Client struct {
 	nldi, geo, nid *upstream.Client
 	snapKm         float64
 	pageLimit      int // location query page size; tests lower it
+	ttl            time.Duration
 }
 
 func defaultIfNotPositive(v, def float64) float64 {
@@ -145,16 +166,28 @@ func NewClient(opts *Options) *Client {
 	if opts != nil {
 		o = *opts
 	}
+	store := o.Cache
+	if store == nil {
+		store = cache.NewMemory()
+	}
+	ttl := o.CacheTTL
+	if ttl <= 0 {
+		ttl = DefaultCacheTTL
+	}
 	mk := func(base, def string) *upstream.Client {
 		return upstream.New(upstream.Config{
-			Base:  cmp.Or(base, def),
-			HTTP:  o.HTTPClient,
-			Retry: upstream.NewRetryPolicy(o.RateLimitRetries, o.RateLimitBackoff),
+			Base:           cmp.Or(base, def),
+			HTTP:           o.HTTPClient,
+			Retry:          upstream.NewRetryPolicy(o.RateLimitRetries, o.RateLimitBackoff),
+			Cache:          store,
+			CacheNamespace: "dams",
+			CacheVersion:   "v1",
 		})
 	}
 	return &Client{
 		snapKm:    defaultIfNotPositive(o.SnapKm, DefaultSnapKm),
 		pageLimit: defaultPageLimit,
+		ttl:       ttl,
 		nldi:      mk(o.NLDIBaseURL, DefaultNLDIBaseURL),
 		geo:       mk(o.GeoconnexBaseURL, DefaultGeoconnexBaseURL),
 		nid:       mk(o.NIDBaseURL, DefaultNIDBaseURL),
@@ -169,11 +202,13 @@ type Dam struct {
 	// happens.
 	Name     string
 	Lat, Lon float64
-	// COMID is the NHDPlusV2 reach the dam is indexed to.
+	// COMID is the NHDPlusV2 reach the dam is indexed to. For a PlacedLocation
+	// dam it is instead the path reach nearest its point.
 	COMID int
-	// Measure is the dam's place on that reach as NHDPlus reports it: percent
+	// Measure is the dam's place on that reach, as NHDPlus measures it: percent
 	// along it, 0 at the downstream end and 100 at the upstream end. nil if the
-	// NLDI gave none.
+	// NLDI gave none. For a PlacedLocation dam it is computed from the dam's
+	// point.
 	Measure *float64
 	// NetworkKm is the distance along the main stem from the downstream end of
 	// the reach asked about, up to the dam. A dam on the reach itself is
@@ -181,16 +216,18 @@ type Dam struct {
 	// main-stem path or has no Measure; such dams sort last.
 	NetworkKm float64
 	// DrainageAreaKm2 is the NHDPlusV2 network's drainage area at the dam's
-	// indexed reach, in km2; nil if geoconnex has none. It is not a measure of
-	// the dam's size: a small dam on a pond beside a large river is indexed to
-	// the river's reach and carries the river's drainage area.
+	// indexed reach, in km2; nil if geoconnex has none, and always nil for a
+	// PlacedLocation dam. It is not a measure of the dam's size: a small dam on
+	// a pond beside a large river is indexed to the river's reach and carries
+	// the river's drainage area.
 	DrainageAreaKm2 *float64
-	// Placed says how the dam was put on the river: PlacedNetwork if the
-	// reference dam set indexes it to an NHDPlusV2 reach (the NLDI found it),
-	// PlacedLocation if it has no index and was found because its point lies
-	// within the snap distance of the main-stem path. Location-placed dams have
-	// COMID and Measure computed from the nearest reach, no DrainageAreaKm2 and
-	// no IndexType.
+	// Placed says how the dam was put on the river: PlacedNetwork if the NLDI's
+	// navigation returned it, PlacedLocation if it didn't (the dam has no
+	// network index, or is indexed to a reach off the main stem, such as a side
+	// channel) and its point lies within the snap distance of the main-stem
+	// path. Location-placed dams have COMID and Measure computed from the
+	// nearest path reach, and no DrainageAreaKm2 or IndexType: any index of
+	// their own describes a different reach.
 	Placed string
 	// SnapKm is the distance from the dam's point to the reach it was placed
 	// on, for PlacedLocation dams; 0 for PlacedNetwork ones.
@@ -199,7 +236,7 @@ type Dam struct {
 	// "automatic_network_closest_drainage_area" (picked by comparing the NID's
 	// drainage area with the network's, a good match) or
 	// "automatic_network_closest_flowline_no_da_check" (nearest flowline only).
-	// "" if unknown.
+	// "" if unknown, and for PlacedLocation dams.
 	IndexType string
 }
 
@@ -217,11 +254,17 @@ type Dam struct {
 // know keeps what the NLDI said of it; any other geoconnex failure fails the
 // call.
 //
-// About a quarter of large dams have no network index in the reference set, so
-// the NLDI never lists them. Upstream also queries geoconnex by bounding box,
-// in chunks along the path, and adds the unindexed dams whose point lies within
-// the client's snap distance (Options.SnapKm) of a path reach, with Placed
-// "location". A failure of those queries is an *Error with Op "geoconnex_bbox".
+// The NLDI misses dams with no network index in the reference set (about a
+// quarter of large dams) and dams indexed to a reach the main-stem navigation
+// doesn't follow, such as a side channel. Upstream also queries geoconnex by
+// bounding box, in chunks along the path, and adds the dams the navigation
+// didn't return whose point lies within the client's snap distance
+// (Options.SnapKm, and at most 0.25 km for a dam indexed to another reach) of a
+// path reach, with Placed "location". A failure of those queries is an *Error
+// with Op "geoconnex_bbox".
+//
+// Results, empty ones included, are cached for Options.CacheTTL. Errors are
+// not.
 func (c *Client) Upstream(ctx context.Context, comid int, distanceKm float64) ([]Dam, error) {
 	if comid <= 0 {
 		return nil, &Error{Op: "ref_dams", Err: fmt.Errorf("invalid COMID %d", comid)}
@@ -229,6 +272,25 @@ func (c *Client) Upstream(ctx context.Context, comid int, distanceKm float64) ([
 	if distanceKm <= 0 {
 		distanceKm = DefaultDistanceKm
 	}
+	// The result depends on the geoconnex endpoint too, not only the NLDI's,
+	// which the key already names.
+	key := c.nldi.Key("upstream", strconv.Itoa(comid), formatKm(distanceKm), formatKm(c.snapKm), c.geo.Base())
+	var cached []Dam
+	if c.nldi.CacheGet(ctx, key, &cached) && cached != nil {
+		return cached, nil
+	}
+	out, err := c.findUpstream(ctx, comid, distanceKm)
+	if err != nil {
+		return nil, err
+	}
+	c.nldi.CacheSet(ctx, key, out, c.ttl)
+	return out, nil
+}
+
+func formatKm(km float64) string { return strconv.FormatFloat(km, 'f', -1, 64) }
+
+// findUpstream is Upstream without the cache.
+func (c *Client) findUpstream(ctx context.Context, comid int, distanceKm float64) ([]Dam, error) {
 	var (
 		feats []feature
 		path  []flowline
@@ -326,7 +388,7 @@ func atoi(raw json.RawMessage) int {
 }
 
 func (c *Client) navigate(ctx context.Context, op string, comid int, km float64) (*featureCollection, error) {
-	path := fmt.Sprintf("/comid/%d/navigation/UM/%s?distance=%s", comid, op, strconv.FormatFloat(km, 'f', -1, 64))
+	path := fmt.Sprintf("/comid/%d/navigation/UM/%s?distance=%s", comid, op, formatKm(km))
 	var fc featureCollection
 	status, err := c.nldi.GetJSON(ctx, path, &fc)
 	var se *upstream.StatusError
@@ -533,12 +595,44 @@ type inventoryResponse struct {
 //
 // The NID has no documented API; this uses the route its website calls, which
 // may change without notice.
+//
+// Records, and ids the NID doesn't know, are cached for Options.CacheTTL.
+// Other errors are not.
 func (c *Client) Inventory(ctx context.Context, nidID string) (*Inventory, error) {
-	const op = "inventory"
 	id := strings.TrimSpace(nidID)
 	if id == "" {
-		return nil, &Error{Op: op, Err: errors.New("empty NID id")}
+		return nil, &Error{Op: "inventory", Err: errors.New("empty NID id")}
 	}
+	key := c.nid.Key("inventory", id)
+	var e inventoryEntry
+	if c.nid.CacheGet(ctx, key, &e) {
+		if e.NotFound {
+			return nil, ErrNotFound
+		}
+		if e.Inventory != nil {
+			return e.Inventory, nil
+		}
+	}
+	inv, err := c.fetchInventory(ctx, id)
+	if errors.Is(err, ErrNotFound) {
+		c.nid.CacheSet(ctx, key, inventoryEntry{NotFound: true}, c.ttl)
+	}
+	if err != nil {
+		return nil, err
+	}
+	c.nid.CacheSet(ctx, key, inventoryEntry{Inventory: inv}, c.ttl)
+	return inv, nil
+}
+
+// inventoryEntry is what Inventory caches: a record, or that there is none.
+type inventoryEntry struct {
+	Inventory *Inventory
+	NotFound  bool
+}
+
+// fetchInventory is Inventory without the cache; id is not empty.
+func (c *Client) fetchInventory(ctx context.Context, id string) (*Inventory, error) {
+	const op = "inventory"
 	var r inventoryResponse
 	status, err := c.nid.GetJSON(ctx, "/dams/"+url.PathEscape(id)+"/inventory", &r)
 	var se *upstream.StatusError
@@ -548,9 +642,13 @@ func (c *Client) Inventory(ctx context.Context, nidID string) (*Inventory, error
 	if err != nil {
 		return nil, &Error{Op: op, Status: status, RetryAfter: upstream.RetryAfter(err), Err: err}
 	}
-	// A not-found error as a 200 body, or a body that isn't a dam record.
-	if r.StatusCode == http.StatusNotFound || r.NIDID == "" && r.FederalID == "" {
+	if r.StatusCode == http.StatusNotFound { // a not-found error as a 200 body
 		return nil, ErrNotFound
+	}
+	// Not read as "no such dam": the route is undocumented, and an answer that
+	// changed shape would hide every dam.
+	if r.NIDID == "" && r.FederalID == "" {
+		return nil, &Error{Op: op, Status: status, Err: errors.New("answer is not a dam record")}
 	}
 	inv := &Inventory{
 		NIDID:            cmp.Or(r.NIDID, r.FederalID, id),
@@ -676,17 +774,17 @@ func (fl flowline) beyond(lat, lon float64, upstream bool) bool {
 	return dot > bx*bx+by*by
 }
 
-// byLocation returns the unindexed dams near the path, placed on it. skip
-// holds the ids of dams already found, which are left out.
+// byLocation returns the dams near the path, placed on it by their points. skip
+// holds the ids of dams the navigation returned, which are left out.
 func (c *Client) byLocation(ctx context.Context, path []flowline, skip map[string]bool) ([]Dam, error) {
 	boxes := c.chunks(path)
 	if len(boxes) == 0 {
 		return nil, nil
 	}
-	pages := make([][]Dam, len(boxes)) // candidates, not yet snapped
+	pages := make([][]candidate, len(boxes))
 	fns := make([]func(context.Context) error, len(boxes))
 	for i, b := range boxes {
-		fns[i] = func(ctx context.Context) (err error) { pages[i], err = c.unindexedIn(ctx, b); return }
+		fns[i] = func(ctx context.Context) (err error) { pages[i], err = c.damsIn(ctx, b); return }
 	}
 	if err := httpx.Parallel(ctx, 4, fns...); err != nil {
 		return nil, err
@@ -705,7 +803,11 @@ func (c *Client) byLocation(ctx context.Context, path []flowline, skip map[strin
 					best, bestKm, bestAlong = i, km, along
 				}
 			}
-			if best < 0 || bestKm > c.snapKm {
+			limit := c.snapKm
+			if d.indexed {
+				limit = min(limit, indexedSnapKm)
+			}
+			if best < 0 || bestKm > limit {
 				continue
 			}
 			fl := path[best]
@@ -728,16 +830,23 @@ func (c *Client) byLocation(ctx context.Context, path []flowline, skip map[strin
 				d.NetworkKm += p.Km
 			}
 			d.NetworkKm += math.Max(0, fl.Km-bestAlong)
-			out = append(out, d)
+			out = append(out, d.Dam)
 		}
 	}
 	return out, nil
 }
 
-// unindexedIn returns the reference dams in the box that have no network
-// index, following the pages of the answer.
-func (c *Client) unindexedIn(ctx context.Context, b bbox) ([]Dam, error) {
-	var out []Dam
+// candidate is a dam in one of the boxes, not yet placed on the path. indexed
+// says the reference set puts it on a reach, one the navigation didn't follow.
+type candidate struct {
+	Dam
+	indexed bool
+}
+
+// damsIn returns the reference dams in the box, following the pages of the
+// answer.
+func (c *Client) damsIn(ctx context.Context, b bbox) ([]candidate, error) {
+	var out []candidate
 	for offset, page := 0, 0; ; page++ {
 		if page == maxBBoxPages {
 			return nil, &Error{Op: "geoconnex_bbox", Err: fmt.Errorf("more than %d pages", maxBBoxPages)}
@@ -750,9 +859,6 @@ func (c *Client) unindexedIn(ctx context.Context, b bbox) ([]Dam, error) {
 			return nil, &Error{Op: "geoconnex_bbox", Status: status, RetryAfter: upstream.RetryAfter(err), Err: err}
 		}
 		for _, f := range p.Features {
-			if f.Properties.NHDComid != nil && *f.Properties.NHDComid != "" {
-				continue
-			}
 			id := strings.Trim(strings.TrimSpace(string(f.ID)), `"`)
 			var pt [2]float64
 			if id == "" || json.Unmarshal(f.Geometry.Coordinates, &pt) != nil {
@@ -762,7 +868,8 @@ func (c *Client) unindexedIn(ctx context.Context, b bbox) ([]Dam, error) {
 			if f.Properties.Name != nil {
 				d.Name = strings.TrimSpace(*f.Properties.Name)
 			}
-			out = append(out, d)
+			comid := f.Properties.NHDComid
+			out = append(out, candidate{Dam: d, indexed: comid != nil && *comid != ""})
 		}
 		offset += len(p.Features)
 		if len(p.Features) == 0 {

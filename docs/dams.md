@@ -62,12 +62,12 @@ Each base URL has its own option (`NLDIBaseURL`, `GeoconnexBaseURL`,
 | `NIDID` | NID id such as `GA00824`; empty if geoconnex doesn't know the dam |
 | `Name` | may be empty (see quirks) |
 | `Lat`, `Lon` | location |
-| `COMID`, `Measure` | the reach the dam is indexed to and its place on it (percent along it, 0 at the downstream end); `Measure` is nil if the NLDI gave none |
+| `COMID`, `Measure` | the reach the dam is indexed to and its place on it (percent along it, 0 at the downstream end); `Measure` is nil if the NLDI gave none. For location-placed dams, the nearest path reach and the place on it of the dam's point |
 | `NetworkKm` | distance in km along the main stem from the **downstream end of the reach asked about** to the dam; -1 if the dam's reach isn't on the path or has no `Measure` (those sort last) |
-| `Placed` | `dams.PlacedNetwork` ("network"): the reference set indexes the dam to a reach and the NLDI found it; `dams.PlacedLocation` ("location"): found by the fallback below |
+| `Placed` | `dams.PlacedNetwork` ("network"): the reference set indexes the dam to a reach and the NLDI found it; `dams.PlacedLocation` ("location"): not returned by the navigation, found by the fallback below |
 | `SnapKm` | for location-placed dams, the distance in km from the dam's point to the reach it was placed on; 0 for network ones |
-| `DrainageAreaKm2` | NHDPlusV2 network drainage area at the dam's reach in km2; nil if unknown |
-| `IndexType` | how geoconnex matched the dam to the network |
+| `DrainageAreaKm2` | NHDPlusV2 network drainage area at the dam's reach in km2; nil if unknown, and always for location-placed dams |
+| `IndexType` | how geoconnex matched the dam to the network; empty for location-placed dams |
 
 A dam on the reach asked about is at `Measure / 100` of the reach's length;
 dams on later reaches add the full length of the reaches between. Distances
@@ -85,15 +85,22 @@ Examples checked against the live NID: Buford Dam `GA00824` (`NIDHeight` 231
 ft, `NormalStorage` 1,917,000 acre-feet, purposes 9, 5, 6) and Fausett Lake
 Dam `GA00136` (`NIDStorage` 576 acre-feet).
 
-## Dams with no network index (location fallback)
+## Dams the navigation misses (location fallback)
 
-About a quarter of large dams in the reference set have no NHDPlusV2 index
-(`nhdpv2_comid` is null), so the NLDI never lists them: a large dam can be
-missing from the navigation while smaller dams around it appear. `Upstream`
-therefore also asks geoconnex for the dams inside bounding boxes along the
-main-stem path it already fetched, and adds the unindexed ones whose point lies
-within `SnapKm` of a path reach (point-to-segment distance, flat-earth
-projection).
+The NLDI lists only the dams indexed to a reach the main-stem navigation
+follows, so two kinds are missing from it, however large, while smaller dams
+around them appear:
+
+- Dams with no NHDPlusV2 index (`nhdpv2_comid` is null): about a quarter of
+  large dams in the reference set.
+- Dams indexed to a side channel or divergence the navigation skips. South
+  Holston Dam (`TN16305`) is indexed to reach 19753097, which the path up from
+  reach 19753541 goes around.
+
+`Upstream` therefore also asks geoconnex for the dams inside bounding boxes
+along the main-stem path it already fetched, and adds those the navigation
+didn't return whose point lies within the snap distance of a path reach
+(point-to-segment distance, flat-earth projection).
 
 - **Chunking.** The path is split into runs of consecutive flowlines, each run
   covering at most 0.3 degrees on a side and 25 km of river; its box is padded
@@ -103,17 +110,20 @@ projection).
   A dam seen in two boxes, or already returned by the navigation, counts once.
 - **Snap distance.** `Options.SnapKm`, default `DefaultSnapKm` (1 km). In the
   one case checked a large dam lay 0.06 km from the river while unrelated
-  unindexed dams on neighbouring streams lay 3.8 km and more away. Tighter
+  dams on neighbouring streams lay 3.8 km and more away. Tighter
   risks missing dams whose recorded point sits on an abutment; looser risks
-  taking dams on a neighbouring river.
+  taking dams on a neighbouring river. A dam indexed to another reach must be
+  within 0.25 km: most are on tributaries, and those on a side channel lay
+  within 0.07 km in the four cases checked.
 - **What such a dam gets.** `COMID` and `Measure` come from projecting its point
   onto the nearest path reach (0 at the downstream end), so `NetworkKm` is
   computed as for any other dam. `NIDID` and `Name` come from the reference
-  record. It has no `DrainageAreaKm2` or `IndexType`: with no network index the
-  reference set has no network drainage area for it.
+  record. It has no `DrainageAreaKm2` or `IndexType`: the reference set either
+  has none for it, or has them for the side channel reach it is indexed to,
+  not the reach it is placed on.
 - **Cost.** One request per box, on top of the two NLDI requests and one per
-  indexed dam. On a 150 km path above a reach below a large dam, 6 boxes were
-  needed.
+  dam the navigation returns. On a 150 km path above a reach below a large dam,
+  6 boxes were needed.
 - **Ends of the path.** A dam beyond the downstream end of the start reach, or
   above the top of the path, is not taken, even within the snap distance: its
   nearest point would only be the end vertex.
@@ -123,10 +133,26 @@ projection).
 The fallback finds dams that lie on the river, not ones whose point is far from
 it; a dam recorded with a badly placed point is still missed.
 
+## Caching
+
+`Options.Cache` is a [`cache.Store`](cache.md): nil means a new in-memory
+store, and `cache.None` disables caching. Results are kept for
+`Options.CacheTTL`, default `DefaultCacheTTL` (24 hours): dams don't move, and
+a lookup that isn't cached usually takes a few seconds, more under load.
+
+- `Upstream` caches the whole result, empty ones included, by COMID, distance,
+  snap distance and geoconnex endpoint.
+- `Inventory` caches by NID id, including an id the NID doesn't know, which
+  then returns `ErrNotFound` from the cache.
+- Other errors are never cached.
+- Each call returns its own copy, so changing a result doesn't change what is
+  stored.
+
 ## Errors
 
 - `ErrUnknownReach`: the NLDI has no such COMID.
-- `ErrNotFound`: the NID has no such id.
+- `ErrNotFound`: the NID has no such id. An answer that isn't a dam record is an
+  `*Error` instead, in case the undocumented route changes.
 - `*Error` for anything else, with `Op` (`ref_dams`, `flowlines`, `geoconnex`,
   `geoconnex_bbox` or `inventory`), `Status`, `RetryAfter` (for 429) and `Timeout()`; it
   unwraps to the cause. A failure of any one geoconnex lookup fails the whole
@@ -156,5 +182,8 @@ it; a dam recorded with a badly placed point is still missed.
   request whatever the distance, but the geoconnex lookups are one per dam, so
   a long distance on a river with many ponds makes many requests (run up to 8
   at once).
-- **Main stem only.** Dams on tributaries, and those on side channels the
-  navigation doesn't follow, aren't returned.
+- **Main stem only.** Dams on tributaries aren't returned. The navigation also
+  skips side channels; a dam indexed to one is returned only if the location
+  fallback finds it within 0.25 km of the path. The fallback goes by distance
+  alone, so a tributary's dam that close (or within `SnapKm`, if it has no
+  index) is taken too.
